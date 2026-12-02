@@ -12,15 +12,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"maps"
 	"math/big"
 	"net"
 	"net/http"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -132,58 +129,6 @@ func TestHTTPSOwnCert(t *testing.T) {
 	checks.True(e.Name()+" reports the container healthy", err == nil, errString(err))
 }
 
-// dualStack is a new network with no route out that gives each container
-// an IPv4 and an IPv6 address, removed when tb ends. The harness makes
-// networks with IPv4 alone, so it is made here, with the labels the
-// harness gives what it makes, read from a volume it made, so that a
-// later run's sweep removes it if this run dies first.
-func dualStack(tb testing.TB, e harness.Engine) string {
-	tb.Helper()
-	ctx := tb.Context()
-	vol, err := e.Volume(ctx, tb, "")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	out, err := exec.CommandContext(ctx, e.Name(), "volume", "inspect", "--format", "{{json .Labels}}", vol).Output() //nolint:gosec // G204: the engine and the volume are the harness's own
-	if err != nil {
-		tb.Fatalf("%s volume inspect %s: %v", e.Name(), vol, err)
-	}
-	var labels map[string]string
-	if err = json.Unmarshal(out, &labels); err != nil || len(labels) == 0 {
-		tb.Fatalf("the volume %s the harness made carries no labels: %v: %s", vol, err, out)
-	}
-	name := "divbast-dualstack-" + randomHex(tb, 6)
-	args := make([]string, 0, 5+2*len(labels))
-	args = append(args, "network", "create", "--internal", "--ipv6")
-	for _, k := range slices.Sorted(maps.Keys(labels)) {
-		args = append(args, "--label", k+"="+labels[k])
-	}
-	if out, err = exec.CommandContext(ctx, e.Name(), append(args, name)...).CombinedOutput(); err != nil { //nolint:gosec // G204: the engine is the harness's, the rest this function's
-		tb.Fatalf("%s network create %s: %v: %s", e.Name(), name, err, out)
-	}
-	tb.Cleanup(func() {
-		if out, err := exec.Command(e.Name(), "network", "rm", name).CombinedOutput(); err != nil { //nolint:gosec,noctx // G204: as above; the test's context is done by now
-			tb.Errorf("%s network rm %s: %v: %s", e.Name(), name, err, out)
-		}
-	})
-	return name
-}
-
-// addresses returns c's IPv4 and IPv6 addresses on its networks.
-func addresses(tb testing.TB, e harness.Engine, c *harness.Container) (v4, v6 string) {
-	tb.Helper()
-	out, err := exec.CommandContext(tb.Context(), e.Name(), "inspect", "--format", //nolint:gosec // G204: the engine and the container are the harness's own
-		"{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}}{{end}}", c.ID).Output()
-	if err != nil {
-		tb.Fatalf("%s inspect %s: %v", e.Name(), c, err)
-	}
-	f := strings.Fields(string(out))
-	if len(f) != 2 {
-		tb.Fatalf("%s inspect %s gave addresses %q, want one IPv4 and one IPv6", e.Name(), c, out)
-	}
-	return f[0], f[1]
-}
-
 // reachCode is Python that asks for /login on port sys.argv[1] of each
 // address after it, and prints, as JSON, the status each answered, or why
 // none came.
@@ -205,9 +150,19 @@ func TestIPv4AndIPv6(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
 	r := redacting(t)
-	network := dualStack(r, e)
+	network, err := e.MakeNetwork(r.Context(), r, &harness.NetworkSpec{IPv6: true, Internal: true})
+	if err != nil {
+		r.Fatal(err)
+	}
 	a := startApp(r, e, image, started{Network: network})
-	v4, v6 := addresses(r, e, a.C)
+	ins, err := a.C.Inspect(r.Context())
+	if err != nil {
+		r.Fatal(err)
+	}
+	v4, v6 := ins.IP, ins.IPv6
+	if v4 == "" || v6 == "" {
+		r.Fatalf("the app has addresses %q and %q on %s, want one of each family", v4, v6, network)
+	}
 
 	res, err := e.Run(r.Context(), r, &harness.RunSpec{
 		Image: image, Network: network, Confine: harness.Contract(tmpfsSize),
