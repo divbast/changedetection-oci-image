@@ -5,8 +5,8 @@
     "github>divbast/renovate-config:app",
     "github>divbast/changedetection-oci-image//python/renovate-bounds"
   ],
-  "description": "ignorePaths replaces the presets' list, since Renovate does not merge the option, so it is that list with test/ added. test/go.mod replaces github.com/divbast/ci with ../.ci, the checkout just setup makes. Renovate's clone has no .ci, so Go cannot load the module there and Renovate leaves it alone. It follows the root module instead: after each Go update of the root module, go run ./cmd/modsync gives it the root's version and go.sum lines of each module both require, as the rule below says.",
-  "ignorePaths": ["**/node_modules/**", "**/bower_components/**", "**/vendor/**", "**/examples/**", "**/__tests__/**", "**/__fixtures__/**", "**/.mise/locks/**", "**/.config/mise/locks/**", "test/**"],
+  "description": "ignorePaths replaces the presets' list, since Renovate does not merge the option, so it is that list with test/go.mod and the plugin recipe's fixtures added. test/go.mod replaces github.com/divbast/ci with ../.ci, the checkout just setup makes. Renovate's clone has no .ci, so Go cannot load the module there and Renovate leaves it alone. The recipe in test/acceptance/testdata/plugin builds from the image it is given and the -dev image its label names, and its fixtures are packages the test builds, so nothing there is a pin; test/acceptance/testdata/images.Dockerfile, the Chromium image the suite runs, by tag and digest, is, and Renovate moves it. It follows the root module instead: after each Go update of the root module, go run ./cmd/modsync gives it the root's version and go.sum lines of each module both require, as the rule below says.",
+  "ignorePaths": ["**/node_modules/**", "**/bower_components/**", "**/vendor/**", "**/examples/**", "**/__tests__/**", "**/__fixtures__/**", "**/.mise/locks/**", "**/.config/mise/locks/**", "test/go.mod", "test/acceptance/testdata/plugin/**"],
   "customManagers": [
     {
       "customType": "regex",
@@ -19,7 +19,7 @@
     },
     {
       "customType": "regex",
-      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. The four ARGs must stay adjacent and in this order.",
+      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. Its tags are held to the range upstream's Dockerfile asks of playwright by a rule in python/renovate-bounds.json, which the same command writes from that Dockerfile, so upstream's own PR moves the range. The four ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG PLAYWRIGHT_VERSION=(?<currentValue>\\S+)\\nARG PLAYWRIGHT_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
       "depNameTemplate": "microsoft/playwright-python",
