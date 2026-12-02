@@ -323,6 +323,22 @@
       "allowedVersions": "~=1.3"
     },
     {
+      "description": "greenlet: upstream asks for >=3.5.6; gevent 26.9.0 requires >=3.2.2; playwright 1.56.0 requires >=3.1.1,<4.0.0.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "pypi"
+      ],
+      "matchPackageNames": [
+        "greenlet"
+      ],
+      "matchDepTypes": [
+        "runtime"
+      ],
+      "allowedVersions": "<4.0.0,>=3.1.1,>=3.2.2,>=3.5.6"
+    },
+    {
       "description": "h11: httpcore 1.0.9 requires >=0.16; httpcore2 2.16.2 requires >=0.16; wsproto 1.3.2 requires <1,>=0.16.0.",
       "matchManagers": [
         "custom.regex"
@@ -931,6 +947,22 @@
       "allowedVersions": "<3.0,<3.0.0,>=2.0.0,>=2.14.1"
     },
     {
+      "description": "pyee: playwright 1.56.0 requires >=13,<14; pyppeteer-ng 2.0.0rc16 requires >=12.0.0.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "pypi"
+      ],
+      "matchPackageNames": [
+        "pyee"
+      ],
+      "matchDepTypes": [
+        "runtime"
+      ],
+      "allowedVersions": "<14,>=12.0.0,>=13"
+    },
+    {
       "description": "pyparsing: rdflib 7.6.0 requires <4,>=2.1.0.",
       "matchManagers": [
         "custom.regex"
@@ -1394,6 +1426,16 @@
         "runtime"
       ],
       "groupName": "httpx2 and httpcore2"
+    },
+    {
+      "description": "microsoft/playwright-python: upstream's Dockerfile installs playwright~=1.56.0, so its tags are held to that range.",
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchDepNames": [
+        "microsoft/playwright-python"
+      ],
+      "allowedVersions": "/^v?1\\.56\\.[0-9]+$/"
     }
   ]
 }

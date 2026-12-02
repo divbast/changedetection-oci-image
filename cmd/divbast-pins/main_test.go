@@ -305,13 +305,15 @@ func checkLocks(t *testing.T, dir string) {
 		`"description": "cryptography: upstream asks for >=3.0; six 1.17.0 requires <51,>=40."`,
 		`"matchPackageNames": [` + "\n" + `        "cryptography"`,
 		`"allowedVersions": "<51,>=3.0,>=40"`,
+		`"matchDepNames": [` + "\n" + `        "microsoft/playwright-python"`,
+		`"allowedVersions": "/^v?1\\.56\\.[0-9]+$/"`,
 	} {
 		if !strings.Contains(bounds, want) {
 			t.Errorf("renovate-bounds.json =\n%s\nwant it to hold %s", bounds, want)
 		}
 	}
-	if n := strings.Count(bounds, `"allowedVersions"`); n != 1 {
-		t.Errorf("renovate-bounds.json holds %d rules; want cryptography's alone", n)
+	if n := strings.Count(bounds, `"allowedVersions"`); n != 2 {
+		t.Errorf("renovate-bounds.json holds %d rules; want cryptography's and playwright-python's tags'", n)
 	}
 	if got := read(t, dir, "Containerfile"); got != containerfile {
 		t.Error("the Containerfile changed, which the tool only reads")

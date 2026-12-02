@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -353,5 +354,36 @@ func TestSetScopeBackends(t *testing.T) {
 		"# builds playwright alone, for auditwheel\npyelftools==0.32\n"
 	if got := string(SetScopeBackends([]byte(in), PlaywrightScope, []byte(pyproject))); got != want {
 		t.Errorf("SetScopeBackends() =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestPlaywrightAsker reads what playwright-python's pyproject.toml
+// requires as the Requires-Dist of a package of the lock's, so Bounds
+// holds the lock's pyee and greenlet to it: Playwright is built from its
+// tag, never from the lock, which would otherwise leave Renovate free to
+// propose a pyee the post-upgrade check then refuses.
+func TestPlaywrightAsker(t *testing.T) {
+	t.Parallel()
+	got, err := PlaywrightAsker([]byte(pyproject), "the fixture", "1.56.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Locked{Name: "playwright", Version: "1.56.0", Requires: []string{"pyee>=13,<14", "greenlet>=3.1.1,<4.0.0"}}
+	if got.Name != want.Name || got.Version != want.Version || !slices.Equal(got.Requires, want.Requires) {
+		t.Errorf("PlaywrightAsker() = %+v; want %+v", got, want)
+	}
+	pins, err := ParsePins(strings.NewReader("# needed by playwright\npyee==13.0.1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds, _, err := Bounds(pins, nil, []Locked{got, {Name: "pyee", Version: "13.0.1"}}, nil, nil, DistEnvs("3.15.2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bounds) != 1 || bounds[0].Allowed != "<14,>=13" || !slices.Contains(bounds[0].Sources, "playwright 1.56.0 requires >=13,<14") {
+		t.Errorf("Bounds() with Playwright as an asker = %+v; want pyee held to <14,>=13 by playwright 1.56.0", bounds)
+	}
+	if _, err = PlaywrightAsker([]byte("[project]\nname = \"playwright\"\n"), "the fixture", "1.56.0"); err == nil || !strings.Contains(err.Error(), "dependencies") {
+		t.Errorf("PlaywrightAsker() with no dependencies = %v; want an error naming them", err)
 	}
 }

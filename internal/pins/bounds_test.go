@@ -231,7 +231,7 @@ func TestWriteBounds(t *testing.T) {
 	}, []Group{
 		{Asker: "python-Levenshtein", Version: "0.27.5", Asked: "levenshtein", DepType: DepRuntime},
 		{Asker: "maturin", Version: "1.0", Asked: "maturin-bin", DepType: DepBuild},
-	})
+	}, []TagBound{{DepName: "microsoft/playwright-python", Package: "playwright", Spec: "~=1.56.0", Allowed: `/^v?1\.56\.[0-9]+$/`}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,11 +304,41 @@ func TestWriteBounds(t *testing.T) {
         "build"
       ],
       "groupName": "maturin and maturin-bin (build)"
+    },
+    {
+      "description": "microsoft/playwright-python: upstream's Dockerfile installs playwright~=1.56.0, so its tags are held to that range.",
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchDepNames": [
+        "microsoft/playwright-python"
+      ],
+      "allowedVersions": "/^v?1\\.56\\.[0-9]+$/"
     }
   ]
 }
 `
 	if got := b.String(); got != want {
 		t.Errorf("WriteBounds() =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestTagPattern(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ spec, want string }{
+		{"~=1.56.0", `/^v?1\.56\.[0-9]+$/`},
+		{"~=1.56", `/^v?1\.[0-9]+(\.[0-9]+)?$/`},
+		{"==1.56.*", `/^v?1\.56\.[0-9]+$/`},
+		{"==1.56.2", `/^v?1\.56\.2$/`},
+	} {
+		got, err := TagPattern(tt.spec)
+		if err != nil || got != tt.want {
+			t.Errorf("TagPattern(%q) = %q, %v; want %q", tt.spec, got, err, tt.want)
+		}
+	}
+	for _, spec := range []string{">=1.56", "~=1", "<2", "~=1.56.0,!=1.56.1", "==1.*.0", "~=1.x.0"} {
+		if got, err := TagPattern(spec); err == nil {
+			t.Errorf("TagPattern(%q) = %q; want an error, as no tag pattern holds Renovate to it", spec, got)
+		}
 	}
 }

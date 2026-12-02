@@ -90,7 +90,10 @@ const fetchers = 8
 //   - files.txt, every file of the locks by its sha256 and its URL, once;
 //   - renovate-bounds.json, a Renovate preset with a rule for each pin
 //     that upstream or a package of either lock bounds, as Bounds says,
-//     so Renovate proposes no version of it the build would refuse;
+//     so Renovate proposes no version of it the build would refuse,
+//     Playwright's requirements among them, as PlaywrightAsker gives them,
+//     one that holds playwright-python's tags to the range upstream's
+//     Dockerfile asks of playwright, as PlaywrightTags says;
 //   - pins.txt, with each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
 //     version, as SetScopeBackends writes it, and each pin for another
@@ -240,11 +243,23 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	if extrasErr := CheckExtras(extras, locked, envs); extrasErr != nil {
 		return nil, nil, extrasErr
 	}
-	bounds, groups, err := Bounds(pins, reqs, locked, backends, scoped, envs)
+	playwrightVersion, err := arg(cf, "PLAYWRIGHT_VERSION")
+	if err != nil {
+		return nil, nil, err
+	}
+	playwright, err := PlaywrightAsker(projects[PlaywrightScope].text, projects[PlaywrightScope].where, playwrightVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	bounds, groups, err := Bounds(pins, reqs, append(slices.Clone(locked), playwright), backends, scoped, envs)
 	if err != nil {
 		return nil, nil, err
 	}
 	cfOut, err := Beside(ctx, src, cf, pins, locked, envs)
+	if err != nil {
+		return nil, nil, err
+	}
+	tags, err := PlaywrightTags(ctx, src, cf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,7 +294,7 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 			"and checks it before pip reads anything, so no package's code runs with the network on.",
 			again,
 		}, everything),
-		WriteBounds(&limits, bounds, groups),
+		WriteBounds(&limits, bounds, groups, []TagBound{tags}),
 	)
 	if err != nil {
 		return nil, nil, err

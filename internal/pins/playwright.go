@@ -34,6 +34,36 @@ const (
 	playwrightProject  = "/microsoft/playwright-python/${PLAYWRIGHT_COMMIT}/pyproject.toml"
 )
 
+// PlaywrightRepository is the repository whose tags renovate.json's
+// manager for PLAYWRIGHT_VERSION reads, by this depName.
+const PlaywrightRepository = "microsoft/playwright-python"
+
+// PlaywrightTags returns the rule that holds Renovate's proposals of
+// playwright-python's tags to the range upstream's Dockerfile asks of
+// playwright, at the Containerfile's CHANGEDETECTION_COMMIT: without it,
+// Renovate would propose a tag outside that range, whose pull request
+// this tool then fails. It follows upstream's range, in upstream's own
+// pull request.
+func PlaywrightTags(ctx context.Context, src Sources, cf []byte) (TagBound, error) {
+	dockerfileURL, err := Expand(cf, src.GitHub+upstreamDockerfile)
+	if err != nil {
+		return TagBound{}, err
+	}
+	dockerfile, err := get(ctx, src.Client, dockerfileURL, src.Delays)
+	if err != nil {
+		return TagBound{}, err
+	}
+	spec, err := UpstreamRange(dockerfile, playwrightName)
+	if err != nil {
+		return TagBound{}, err
+	}
+	allowed, err := TagPattern(spec)
+	if err != nil {
+		return TagBound{}, fmt.Errorf("%s: %w", dockerfileURL, err)
+	}
+	return TagBound{DepName: PlaywrightRepository, Package: playwrightName, Spec: spec, Allowed: allowed}, nil
+}
+
 // The npm package that is Playwright's driver, which the build puts in
 // playwright-python's driver/package, checked by its sha512.
 const driverPackage = "playwright-core"
@@ -255,6 +285,25 @@ func lockedMeets(project []byte, where string, locked []Locked, envs []MarkerEnv
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// PlaywrightAsker returns Playwright, at version, as a package of the
+// lock's whose Requires-Dist is what project, playwright-python's
+// pyproject.toml, from where, requires: the image builds Playwright from
+// its tag, so the lock holds no release of it whose metadata Bounds could
+// read, and Bounds takes it as one more asker, so Renovate proposes no
+// pyee or greenlet that Playwright would refuse. A pyproject.toml with no
+// dependencies array is an error.
+func PlaywrightAsker(project []byte, where, version string) (Locked, error) {
+	deps, ok := dependencies(project)
+	if !ok {
+		return Locked{}, fmt.Errorf("%s holds no dependencies = [...] array this tool reads, so nothing says what Playwright requires", where)
+	}
+	l := Locked{Name: playwrightName, Version: version}
+	for _, q := range quoted.FindAllSubmatch(deps, -1) {
+		l.Requires = append(l.Requires, string(q[1])+string(q[2]))
+	}
+	return l, nil
 }
 
 // scopeLine is a pins.txt pin under a "# builds <scope> alone" comment:
