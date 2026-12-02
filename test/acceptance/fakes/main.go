@@ -15,7 +15,11 @@
 //     each check it gets, with the version and the number of watches the
 //     app sent. Every other request over HTTPS, as the example watches a
 //     new datastore starts with send to their sites, it answers 404
-//     at once, so that none of them waits on a site it cannot reach.
+//     at once, so that none of them waits on a site it cannot reach;
+//   - a forward HTTP proxy on proxyPort, which answers every request it
+//     is sent itself, with a page that says it did and for which address,
+//     and forwards nothing: a watch fetched through it shows that page.
+//     It prints `proxy "<method> <host><path>"` for each.
 //
 // It prints readyLine once every server listens, and a line for every
 // request, `<service> "<method> <path>" <status>`, the query left out and
@@ -25,6 +29,12 @@
 // `fakes put <name>` writes what it reads on its standard input to
 // siteDir/<name>, in place of what was there, for the site to answer from
 // then on: the container has no shell, and a test runs this in it.
+//
+// `fakes xvfb <seconds>`, run in the Chromium image's container, watches
+// its processes for up to that many seconds for an Xvfb, which the image
+// starts only for a browser with a window, and a browser beside it. It
+// prints what it saw of the browser's command line, `xvfb seen: headless
+// <true|false>`, and exits 0, or exits 1 when it saw none.
 package main
 
 import (
@@ -38,6 +48,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"math/big"
@@ -55,6 +66,8 @@ import (
 const (
 	// sitePort serves the site and takes notifications.
 	sitePort = 8000
+	// proxyPort is the forward proxy's.
+	proxyPort = 3128
 	// httpsPort serves the version check, as changedetection.io's own
 	// server does.
 	httpsPort = 443
@@ -77,8 +90,10 @@ func main() {
 		err = run()
 	case len(os.Args) == 3 && os.Args[1] == "put":
 		err = put(siteDir, os.Args[2], io.LimitReader(os.Stdin, bodyLimit))
+	case len(os.Args) == 3 && os.Args[1] == "xvfb":
+		err = watchXvfb(os.Args[2])
 	default:
-		err = errors.New("usage: fakes | fakes put <name>")
+		err = errors.New("usage: fakes | fakes put <name> | fakes xvfb <seconds>")
 	}
 	if err != nil {
 		log.Fatal("fakes: ", err)
@@ -111,12 +126,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	proxyLn, err := listen(proxyPort)
+	if err != nil {
+		return err
+	}
 	config := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-	// Both listen now, so the ready line is true when it is printed
+	// Every one listens now, so the ready line is true when it is printed
 	log.Print(readyLine)
-	errs := make(chan error, 2)
+	errs := make(chan error, 3)
 	go func() { errs <- serve(siteLn, mux) }()
 	go func() { errs <- serve(tls.NewListener(versionLn, config), version) }()
+	go func() { errs <- serve(proxyLn, proxyHandler(l)) }()
 	return <-errs
 }
 
@@ -140,6 +160,23 @@ func versionHandler(l *log.Logger) http.Handler {
 		logged(l, hostOf(r), http.NotFoundHandler()).ServeHTTP(w, r)
 	}))
 	return mux
+}
+
+// proxyTitle is the title of the page the proxy answers with.
+const proxyTitle = "Divbast fixture proxy"
+
+// proxyHandler is the forward proxy on proxyPort: it answers every
+// request itself, with a page that names the address it was asked for,
+// and prints a line on l for each.
+func proxyHandler(l *log.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := r.Host + r.URL.Path
+		l.Printf("proxy %s", strconv.Quote(r.Method+" "+target))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// The app may hang up; the line above shows the request
+		_, _ = fmt.Fprintf(w, "<!doctype html><html><head><title>%s</title></head><body><p>Answered by the fixture proxy for %s</p></body></html>\n",
+			proxyTitle, html.EscapeString(target))
+	})
 }
 
 // listen listens on port, on every address.

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -151,5 +152,62 @@ func TestCertificate(t *testing.T) {
 	}
 	if err = leaf.VerifyHostname("example.com"); err == nil {
 		t.Error("the certificate is for example.com too")
+	}
+}
+
+// TestProxy: the proxy answers a request for any address itself, with a
+// page that names that address, escaped, and prints a line for it.
+func TestProxy(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	h := proxyHandler(log.New(&logs, "", 0))
+	rec := request(t, h, http.MethodGet, "http://site:8000/page<b>.html", "", "")
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET through the proxy answered %d, want 200", rec.Code)
+	}
+	if want := "Answered by the fixture proxy for site:8000/page&lt;b&gt;.html"; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("the proxy answered %q, want it to hold %q", rec.Body.String(), want)
+	}
+	if want := `proxy "GET site:8000/page<b>.html"`; !strings.Contains(logs.String(), want) {
+		t.Errorf("the fakes printed %q, want a line %q", logs.String(), want)
+	}
+}
+
+// writeProc writes a process's command line under root, as /proc has it.
+func writeProc(t *testing.T, root, pid string, args ...string) {
+	t.Helper()
+	dir := root + "/" + pid
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/cmdline", []byte(strings.Join(args, "\x00")+"\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestLook: look finds an Xvfb, and of each browser's main process alone,
+// not its helpers, whether it asks for no window.
+func TestLook(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeProc(t, root, "1", "/usr/local/bin/divbast-chromium", "serve")
+	writeProc(t, root, "7", "/usr/lib/chromium/chromium", "--type=renderer", "--headless")
+	if s := look(root); s.xvfb || len(s.browsers) != 0 {
+		t.Errorf("look saw %+v with no Xvfb and only a helper, want nothing", s)
+	}
+	writeProc(t, root, "8", "/usr/lib/chromium/chromium", "--headless=new", "--remote-debugging-pipe")
+	if s := look(root); s.xvfb || !slices.Equal(s.browsers, []bool{true}) {
+		t.Errorf("look saw %+v, want one headless browser and no Xvfb", s)
+	}
+	writeProc(t, root, "8", "/usr/lib/chromium/chromium", "--remote-debugging-pipe")
+	writeProc(t, root, "9", "/usr/bin/Xvfb", ":99")
+	if s := look(root); !s.xvfb || !slices.Equal(s.browsers, []bool{false}) {
+		t.Errorf("look saw %+v, want an Xvfb and one browser with a window", s)
+	}
+	if err := os.WriteFile(root+"/self", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s := look(root + "/missing"); s.xvfb || len(s.browsers) != 0 {
+		t.Errorf("look in a folder that is not there saw %+v", s)
 	}
 }

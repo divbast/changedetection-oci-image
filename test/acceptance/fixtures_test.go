@@ -222,6 +222,7 @@ func attach(r *redactor, c *harness.Container, network string) *app {
 		r.Fatal(err)
 	}
 	r.hide(key)
+	hideFeedToken(r, c)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		r.Fatal(err)
@@ -236,6 +237,17 @@ func hideKey(r *redactor, c *harness.Container) {
 	r.Helper()
 	if key, err := apiKey(r.Context(), c); err == nil {
 		r.hide(key)
+	}
+	hideFeedToken(r, c)
+}
+
+// hideFeedToken has r hide the token of the app's RSS feeds in c's
+// changedetection.json, if the app has written one: every page of the app
+// links its feed with it, and a failure can print a page.
+func hideFeedToken(r *redactor, c *harness.Container) {
+	r.Helper()
+	if token, err := inPython(r.Context(), c, "", keyCode, settingsJSON, "rss_access_token"); err == nil {
+		r.hide(token)
 	}
 }
 
@@ -258,11 +270,12 @@ func inPython(ctx context.Context, c *harness.Container, stdin, code string, arg
 	return string(res.Stdout), nil
 }
 
-// keyCode is Python that prints the API key in the settings file
-// sys.argv[1] names, and nothing when there is none.
+// keyCode is Python that prints the secret settings.application holds
+// under the name sys.argv[2], in the settings file sys.argv[1] names, and
+// nothing when there is none.
 const keyCode = `import json, sys
 settings = json.load(open(sys.argv[1]))
-sys.stdout.write(settings.get("settings", {}).get("application", {}).get("api_access_token") or "")
+sys.stdout.write(settings.get("settings", {}).get("application", {}).get(sys.argv[2]) or "")
 `
 
 // apiKey returns the API key the app made at its first start,
@@ -270,7 +283,7 @@ sys.stdout.write(settings.get("settings", {}).get("application", {}).get("api_ac
 // An empty one is an error: no redactor would hide it, and no API call
 // would pass.
 func apiKey(ctx context.Context, c *harness.Container) (string, error) {
-	out, err := inPython(ctx, c, "", keyCode, settingsJSON)
+	out, err := inPython(ctx, c, "", keyCode, settingsJSON, "api_access_token")
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %w", settingsJSON, err)
 	}
@@ -548,10 +561,14 @@ func (a *app) untilWatch(uuid, what string, done func(watch) bool) watch {
 	a.r.Helper()
 	var w watch
 	err := harness.Poll(a.r.Context(), checkWithin, healthEvery, func(ctx context.Context) error {
-		var werr error
-		if w, werr = a.watchUnder(ctx, uuid); werr != nil {
+		// The last answer is kept when a call fails, as the wait's own
+		// deadline can cut the last one short, so the failure says what
+		// the API said last
+		got, werr := a.watchUnder(ctx, uuid)
+		if werr != nil {
 			return werr
 		}
+		w = got
 		if done(w) {
 			return nil
 		}

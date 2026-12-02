@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# A package named as one the image already has, at another version, with
+# nothing in it: the plugin recipe must refuse it.
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pluggy"
+version = "0.0.1"
+
+[tool.setuptools]
+packages = []
