@@ -224,6 +224,14 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	if strayErr := strays(root, scoped); strayErr != nil {
 		return nil, nil, strayErr
 	}
+	// A lock for a build alone that no build stage installs would hold
+	// pins nothing builds with
+	for scope := range scoped {
+		if !bytes.Contains(cf, []byte(ScopedLockPath(scope))) {
+			return nil, nil, fmt.Errorf("pins.txt pins backends for %s's build alone, and the Containerfile names no %s: "+
+				"install it in the venv %s builds in, or drop the pins", scope, ScopedLockPath(scope), scope)
+		}
+	}
 	envs := DistEnvs(args.PythonFullVersion)
 	extras, err := Extras(reqs, locked, envs)
 	if err != nil {

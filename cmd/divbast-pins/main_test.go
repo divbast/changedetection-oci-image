@@ -52,6 +52,9 @@ ARG PLAYWRIGHT_DRIVER_VERSION=1.56.1
 ARG PLAYWRIGHT_CORE_SHA512=` + driverSum() + `
 ARG RUNTIME_IMAGE=dhi.io/python:3.15.2-debian13@sha256:c6c9414d78bd285be1a4dacfb94ae61732c77019605b1678792823e319b720f6
 FROM dhi.io/python:3.15.2-debian13-dev@sha256:c73e2cb9e8d56cfab7f01b99f67b2c830e84e7397dfe666d8bfaf5a69ad0ce85 AS deps
+COPY python/build-ujson.lock /src/python/
+COPY python/build-cryptography.lock /src/python/
+COPY python/build-playwright.lock /src/python/
 FROM ${RUNTIME_IMAGE}
 `
 
@@ -773,5 +776,24 @@ func TestBuildNotesNameSourceBuilds(t *testing.T) {
 				t.Errorf("-check with %q = %d, %q; want 1, naming %s", tt.note, code, errs, tt.want)
 			}
 		})
+	}
+}
+
+// TestScopedLockInstalled refuses a lock for a build alone that the
+// Containerfile does not name, so installs in no build stage.
+func TestScopedLockInstalled(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	scoped := pinsTxt + "\n# builds ujson alone, which asks for this setuptools exactly\nsetuptools==80.9.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(scoped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cf := strings.Replace(containerfile, "COPY python/build-ujson.lock /src/python/\n", "", 1)
+	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(cf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "python/build-ujson.lock") || !strings.Contains(errs, "Containerfile") {
+		t.Errorf("-check with build-ujson.lock in no build stage = %d, %q; want 1, naming it", code, errs)
 	}
 }
