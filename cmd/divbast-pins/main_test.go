@@ -1,0 +1,537 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/divbast/changedetection-oci-image/internal/pins"
+)
+
+const commit = "ffc619947b5ba4e6520e3a0bc70680024e184b2f"
+
+// The commits of changedetection.io and playwright-python the
+// Containerfile builds, and the playwright-core tarball the test's npm
+// registry gives the sha512 of.
+const (
+	upstreamCommit   = "3316f256acc5bc01708c85da83b3ee7347c503d8"
+	playwrightCommit = "75ceca04b7f4b29c1c026130696568fca68c9e88"
+	driverTarball    = "playwright-core-1.56.1.tgz"
+)
+
+// driverSum is driverTarball's sha512, in hex.
+func driverSum() string {
+	h := sha512.Sum512([]byte(driverTarball))
+	return hex.EncodeToString(h[:])
+}
+
+// containerfile is the start of an app's Containerfile, as the tool reads
+// it: the commit of the upstream it builds, Playwright's, with the driver
+// and its checksum as the tool writes them, and DHI's Python.
+var containerfile = `ARG APP_VERSION=1.2.0
+ARG APP_COMMIT=` + commit + `
+ARG CHANGEDETECTION_COMMIT=` + upstreamCommit + `
+ARG PLAYWRIGHT_VERSION=1.56.0
+ARG PLAYWRIGHT_COMMIT=` + playwrightCommit + `
+ARG PLAYWRIGHT_DRIVER_VERSION=1.56.1
+ARG PLAYWRIGHT_CORE_SHA512=` + driverSum() + `
+ARG RUNTIME_IMAGE=dhi.io/python:3.15.2-debian13@sha256:c6c9414d78bd285be1a4dacfb94ae61732c77019605b1678792823e319b720f6
+FROM dhi.io/python:3.15.2-debian13-dev@sha256:c73e2cb9e8d56cfab7f01b99f67b2c830e84e7397dfe666d8bfaf5a69ad0ce85 AS deps
+FROM ${RUNTIME_IMAGE}
+`
+
+// opencvPin is pins.txt's OpenCV, which upstream's Dockerfile installs
+// beside its requirements.
+const opencvPin = `
+# needed by the screenshot comparison: upstream's Dockerfile installs it beside its requirements
+opencv-python-headless==4.13.0.92
+`
+
+const pinsTxt = `# upstream leaves it unpinned: cryptography>=3.0
+cryptography==50.0.2
+` + opencvPin + `
+# builds cryptography and ujson from source
+setuptools==82.0.1
+`
+
+// requirements is a requirements list of the kinds an app's holds: pins,
+// a range, and a package for another platform.
+const requirements = `six==1.17.0
+ujson==6.0.0 # a C extension
+cryptography>=3.0
+pywin32==312; sys_platform == 'win32'
+`
+
+// upstreamPath is where the test's GitHub serves the upstream's own
+// requirements.txt, at the Containerfile's commit.
+const upstreamPath = "/owner/app/" + commit + "/requirements.txt"
+
+// optionsRequirements is an upstream's requirements.txt with per-line options:
+// a package unpinned, one with a range and a per-line --only-binary, and
+// one for another platform. optionsPath is where the test's GitHub serves it.
+const (
+	optionsRequirements = `setuptools
+Pillow>=9.0.0 --only-binary=Pillow
+pywin32; platform_system == "Windows"
+`
+	optionsPath = "/owner/other/" + commit + "/requirements.txt"
+)
+
+// servers stands in for GitHub and PyPI, on one server that speaks TLS,
+// with each release in yanked yanked on PyPI, for broken metadata. It
+// returns the sources and the server's URL.
+func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
+	t.Helper()
+	release := func(files ...string) []map[string]any {
+		out := make([]map[string]any, 0, len(files))
+		for _, f := range files {
+			kind := "bdist_wheel"
+			if strings.HasSuffix(f, ".tar.gz") {
+				kind = "sdist"
+			}
+			h := sha256.Sum256([]byte(f))
+			pulled := slices.ContainsFunc(yanked, func(r string) bool { return strings.HasPrefix(f, r+"-") })
+			out = append(out, map[string]any{
+				"filename": f, "packagetype": kind, "url": "https://files.example/" + f,
+				"digests": map[string]string{"sha256": hex.EncodeToString(h[:])},
+				"yanked":  pulled, "yanked_reason": map[bool]any{true: "broken metadata", false: nil}[pulled],
+			})
+		}
+		return out
+	}
+	// What a release requires, as PyPI's info.requires_dist gives it: six
+	// bounds pins.txt's cryptography from above, on the image's Python,
+	// and asks for more only of an extra
+	requires := map[string][]string{
+		"/pypi/six/1.17.0/json": {`cryptography<51,>=40; python_version >= "3.10"`, `cryptography<50; extra == "old"`},
+		// requests asks for PySocks only of its socks extra
+		"/pypi/requests/2.32.5/json": {`PySocks!=1.5.7,>=1.5.6; extra == "socks"`, `chardet<6,>=3.0.2; extra == "use-chardet-on-py3"`},
+	}
+	pypi := map[string][]map[string]any{
+		"/pypi/six/1.17.0/json":          release("six-1.17.0-py2.py3-none-any.whl", "six-1.17.0.tar.gz"),
+		"/pypi/ujson/6.0.0/json":         release("ujson-6.0.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "ujson-6.0.0.tar.gz"),
+		"/pypi/cryptography/50.0.2/json": release("cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl", "cryptography-50.0.2.tar.gz"),
+		"/pypi/setuptools/82.0.1/json":   release("setuptools-82.0.1-py3-none-any.whl", "setuptools-82.0.1.tar.gz"),
+		"/pypi/pillow/13.0.0/json":       release("pillow-13.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "pillow-13.0.0.tar.gz"),
+		"/pypi/psycopg2/2.9.13/json":     release("psycopg2-2.9.13.tar.gz"),
+		"/pypi/opencv-python-headless/4.13.0.92/json": release("opencv_python_headless-4.13.0.92-cp37-abi3-manylinux_2_28_x86_64.whl",
+			"opencv-python-headless-4.13.0.92.tar.gz"),
+		"/pypi/requests/2.32.5/json": release("requests-2.32.5-py3-none-any.whl"),
+		"/pypi/pysocks/1.7.1/json":   release("PySocks-1.7.1-py3-none-any.whl"),
+	}
+	integrity := sha512.Sum512([]byte(driverTarball))
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/dgtlmoon/changedetection.io/"+upstreamCommit+"/Dockerfile":
+			_, _ = w.Write([]byte("RUN uv pip install --target=/dependencies playwright~=1.56.0\n" +
+				"RUN uv pip install --target=/dependencies \"opencv-python-headless>=4.8.0.76\"\n"))
+		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/setup.py":
+			_, _ = w.Write([]byte("driver_version = \"1.56.1\"\n"))
+		case r.URL.Path == "/npm/playwright-core/1.56.1":
+			_ = json.NewEncoder(w).Encode(map[string]any{"dist": map[string]string{"integrity": "sha512-" + base64.StdEncoding.EncodeToString(integrity[:])}})
+		case r.URL.Path == upstreamPath:
+			_, _ = w.Write([]byte(requirements))
+		case r.URL.Path == optionsPath:
+			_, _ = w.Write([]byte(optionsRequirements))
+		case pypi[r.URL.Path] != nil:
+			_ = json.NewEncoder(w).Encode(map[string]any{"urls": pypi[r.URL.Path], "info": map[string]any{"requires_dist": requires[r.URL.Path]}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: srv.Client()}, Client: srv.Client(), GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
+}
+
+// repo writes a repository holding the Containerfile, pins.txt, and
+// requirements.in as in, or none when in is empty.
+func repo(t *testing.T, in string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "python"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"Containerfile": containerfile, "python/pins.txt": pinsTxt}
+	if in != "" {
+		files["python/requirements.in"] = in
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func read(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name))) //nolint:gosec // G304: the test's own temporary file
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// runIn runs the command in dir, and returns its exit code, stdout and
+// stderr.
+func runIn(t *testing.T, src pins.Sources, dir string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	code = run(t.Context(), append([]string{"-C", dir}, args...), src, &out, &errs)
+	return code, out.String(), errs.String()
+}
+
+// checkLocks holds the files generate wrote in dir to the requirements
+// above, merged with pinsTxt.
+func checkLocks(t *testing.T, dir string) {
+	t.Helper()
+	lock := read(t, dir, "python/requirements.lock")
+	for _, want := range []string{"--no-binary cryptography,opencv-python-headless,ujson\n", "six==1.17.0 \\\n", "cryptography==50.0.2 \\\n", "ujson==6.0.0 \\\n"} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("requirements.lock =\n%s\nwant it to hold %q", lock, want)
+		}
+	}
+	if strings.Contains(lock, "pywin32") || strings.Contains(lock, "setuptools") {
+		t.Errorf("requirements.lock =\n%s\nwant no Windows package and no build backend", lock)
+	}
+	if b := read(t, dir, "python/build.lock"); !strings.Contains(b, "setuptools==82.0.1 \\\n") {
+		t.Errorf("build.lock =\n%s\nwant setuptools 82.0.1", b)
+	}
+	// Every file either lock lets pip take, by its sha256 and URL, and no other
+	files := read(t, dir, "python/files.txt")
+	for _, f := range []string{
+		"six-1.17.0-py2.py3-none-any.whl", "ujson-6.0.0.tar.gz", "cryptography-50.0.2.tar.gz",
+		"opencv-python-headless-4.13.0.92.tar.gz", "setuptools-82.0.1-py3-none-any.whl",
+	} {
+		h := sha256.Sum256([]byte(f))
+		if want := hex.EncodeToString(h[:]) + " https://files.example/" + f + "\n"; !strings.Contains(files, want) {
+			t.Errorf("files.txt =\n%s\nwant it to hold %q", files, want)
+		}
+	}
+	if n := strings.Count(files, " https://"); n != 5 {
+		t.Errorf("files.txt names %d files, want the 5 the locks take", n)
+	}
+	bounds := read(t, dir, "python/renovate-bounds.json")
+	for _, want := range []string{
+		`"description": "cryptography: upstream asks for >=3.0; six 1.17.0 requires <51,>=40."`,
+		`"matchPackageNames": [` + "\n" + `        "cryptography"`,
+		`"allowedVersions": "<51,>=3.0,>=40"`,
+	} {
+		if !strings.Contains(bounds, want) {
+			t.Errorf("renovate-bounds.json =\n%s\nwant it to hold %s", bounds, want)
+		}
+	}
+	if n := strings.Count(bounds, `"allowedVersions"`); n != 1 {
+		t.Errorf("renovate-bounds.json holds %d rules; want cryptography's alone", n)
+	}
+	if got := read(t, dir, "Containerfile"); got != containerfile {
+		t.Error("the Containerfile changed, which the tool only reads")
+	}
+}
+
+// TestCheckMode is requirements.in holding the app's own requirements.
+func TestCheckMode(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+
+	// Nothing generated yet: stale
+	if code, out, _ := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(out, "+++ python/requirements.lock") {
+		t.Errorf("-check before any lock = %d, %q; want 1 and a diff creating the lock", code, out)
+	}
+	if code, out, errs := runIn(t, src, dir); code != 0 || strings.Contains(out, "Containerfile") {
+		t.Fatalf("generate = %d, %q; stderr: %s; want 0, and the Containerfile not written", code, out, errs)
+	}
+	checkLocks(t, dir)
+	if lock := read(t, dir, "python/requirements.lock"); !strings.Contains(lock, "from python/requirements.in\n# and python/pins.txt") {
+		t.Errorf("requirements.lock =\n%s\nwant its header to name requirements.in", lock)
+	}
+
+	// Current: nothing to say
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check when current = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
+
+	// A lock edited by hand is stale, and -check writes nothing
+	lock := read(t, dir, "python/requirements.lock")
+	stale := strings.Replace(lock, "six==1.17.0", "six==1.16.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, "python", "requirements.lock"), []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runIn(t, src, dir, "-check")
+	if code != 1 || !strings.Contains(out, "--- python/requirements.lock") || !strings.Contains(out, "-six==1.16.0 \\") || !strings.Contains(out, "+six==1.17.0 \\") {
+		t.Errorf("-check of a stale lock = %d,\n%s\nwant 1 and a unified diff of the change", code, out)
+	}
+	if got := read(t, dir, "python/requirements.lock"); got != stale {
+		t.Error("-check rewrote the lock")
+	}
+
+	// So are bounds edited by hand
+	if err := os.WriteFile(filepath.Join(dir, "python", "requirements.lock"), []byte(lock), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bounds := read(t, dir, "python/renovate-bounds.json")
+	loosened := strings.Replace(bounds, `"<51,>=3.0,>=40"`, `">=3.0"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, "python", "renovate-bounds.json"), []byte(loosened), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = runIn(t, src, dir, "-check")
+	if code != 1 || !strings.Contains(out, "--- python/renovate-bounds.json") || !strings.Contains(out, `+      "allowedVersions": "<51,>=3.0,>=40"`) {
+		t.Errorf("-check of loosened bounds = %d,\n%s\nwant 1 and a diff restoring them", code, out)
+	}
+}
+
+// TestIncludedRequirements is requirements.in naming the upstream's own
+// requirements.txt, at the commit the Containerfile pins, by an ARG.
+func TestIncludedRequirements(t *testing.T) {
+	t.Parallel()
+	src, base := servers(t)
+	dir := repo(t, "# The upstream's own list, at the commit it is built from\n-r "+base+"/owner/app/${APP_COMMIT}/requirements.txt\n")
+	if code, _, errs := runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	checkLocks(t, dir)
+	if lock := read(t, dir, "python/requirements.lock"); !strings.Contains(lock, base+upstreamPath) {
+		t.Errorf("requirements.lock =\n%s\nwant its header to name %s", lock, base+upstreamPath)
+	}
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check when current = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
+}
+
+// TestRequirementsRefused is each requirements.in the tool will not read:
+// it fails, naming why, and writes nothing.
+func TestRequirementsRefused(t *testing.T) {
+	t.Parallel()
+	src, base := servers(t)
+	include := "-r " + base + "/owner/app/${APP_COMMIT}/requirements.txt\n"
+	for _, tt := range []struct{ name, in, want string }{
+		{"missing", "", "python/requirements.in"},
+		{"http", "-r http://example.com/" + commit + "/requirements.txt\n", "https"},
+		{"no-commit", "-r " + base + "/owner/app/main/requirements.txt\n", "commit"},
+		{"undefined-arg", "-r " + base + "/owner/app/${APP_REF}/requirements.txt\n", "APP_REF"},
+		{"two-includes", include + include, "one -r line"},
+		{"not-served", "-r " + base + "/owner/app/${APP_COMMIT}/other.txt\n", "404"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := repo(t, tt.in)
+			if code, _, errs := runIn(t, src, dir); code != 1 || !strings.Contains(errs, tt.want) {
+				t.Errorf("generate = %d, stderr %q; want 1, naming %q", code, errs, tt.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "python", "requirements.lock")); err == nil {
+				t.Error("a lock was written")
+			}
+		})
+	}
+}
+
+// TestRequirementsInMixed is requirements.in naming the upstream's own
+// requirements.txt by its -r line, with a requirement of its own beside it,
+// as one may name psycopg2 for upstream's psycopg2-binary. The lock holds
+// both, under a header naming both. A package both name, or a second -r
+// line, is refused.
+func TestRequirementsInMixed(t *testing.T) {
+	t.Parallel()
+	src, base := servers(t)
+	include := "-r " + base + "/owner/other/${APP_COMMIT}/requirements.txt\n"
+	in := "# The upstream's own list, at the commit it is built from\n" + include +
+		"# psycopg2, built against the image's libpq, for upstream's psycopg2-binary\npsycopg2>=2.9.5\n"
+	dir := repo(t, in)
+	mixedPins := `# upstream leaves it unpinned: setuptools
+setuptools==82.0.1
+
+# upstream leaves it unpinned: Pillow>=9.0.0
+Pillow==13.0.0
+
+# upstream leaves it unpinned: psycopg2>=2.9.5
+psycopg2==2.9.13
+` + opencvPin
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(mixedPins), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runIn(t, src, dir)
+	if code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	lock := read(t, dir, "python/requirements.lock")
+	for _, want := range []string{
+		"from python/requirements.in\n# and the requirements it names, " + base + optionsPath + ",\n",
+		"--no-binary opencv-python-headless,pillow,psycopg2\n",
+		"setuptools==82.0.1 \\\n",
+		"# pins.txt: upstream leaves it unpinned (>=9.0.0); upstream's --only-binary=Pillow is dropped; built from source\npillow==13.0.0 \\\n",
+		"# pins.txt: upstream leaves it unpinned (>=2.9.5); built from source\npsycopg2==2.9.13 \\\n",
+	} {
+		if !strings.Contains(lock, want) {
+			t.Errorf("requirements.lock =\n%s\nwant it to hold %q", lock, want)
+		}
+	}
+	if strings.Contains(lock, "pywin32") {
+		t.Errorf("requirements.lock =\n%s\nwant no Windows package", lock)
+	}
+	if want := "note: " + base + optionsPath + " line 2: Pillow's --only-binary=Pillow is dropped"; !strings.Contains(errs, want) {
+		t.Errorf("stderr = %q; want a note holding %q", errs, want)
+	}
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check when current = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
+
+	for _, tt := range []struct{ name, in, want string }{
+		{"both-name-it", include + "Pillow>=10\n", "python/requirements.in line 2 asks for Pillow, which " + base + optionsPath + " asks for too"},
+		{"two-includes", include + include + "psycopg2>=2.9.5\n", "one -r line"},
+		{"own-line-option", include + "psycopg2>=2.9.5 --hash=sha256:0000\n", "python/requirements.in: line 2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := repo(t, tt.in)
+			if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(mixedPins), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if code, _, errs := runIn(t, src, dir); code != 1 || !strings.Contains(errs, tt.want) {
+				t.Errorf("generate = %d, stderr %q; want 1, naming %q", code, errs, tt.want)
+			}
+		})
+	}
+}
+
+// TestYankedUpstreamPin is a release the requirements pin with == that
+// PyPI has since yanked: pip still installs it, so the tool keeps it, says
+// so in the lock and in a note, and exits 0. One pins.txt names is refused.
+func TestYankedUpstreamPin(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t, "six")
+	dir := repo(t, requirements)
+	code, _, errs := runIn(t, src, dir)
+	if code != 0 {
+		t.Fatalf("run() = %d, stderr %q; want 0", code, errs)
+	}
+	if !strings.Contains(errs, "note: six 1.17.0") || !strings.Contains(errs, "yanked") || !strings.Contains(errs, "broken metadata") {
+		t.Errorf("stderr = %q; want a note naming six 1.17.0, yanked, and PyPI's reason", errs)
+	}
+	if lock := read(t, dir, "python/requirements.lock"); !strings.Contains(lock, "# pinned by upstream; yanked on PyPI: broken metadata\nsix==1.17.0 \\\n") {
+		t.Errorf("requirements.lock =\n%s\nwant six's comment to say it is yanked, and why", lock)
+	}
+
+	src, _ = servers(t, "cryptography")
+	if code, _, errs = runIn(t, src, repo(t, requirements)); code != 1 || !strings.Contains(errs, "cryptography 50.0.2 is yanked") {
+		t.Errorf("run() with pins.txt's cryptography yanked = %d, stderr %q; want 1, naming it", code, errs)
+	}
+}
+
+// TestCheckStaleHash has -check fail on a Containerfile whose
+// playwright-core checksum is not npm's for the driver playwright-python's
+// setup.py names, with a diff restoring it, and write nothing; generating
+// then writes it.
+func TestCheckStaleHash(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	if code, _, errs := runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	stale := strings.Replace(containerfile, "PLAYWRIGHT_CORE_SHA512="+driverSum(), "PLAYWRIGHT_CORE_SHA512="+strings.Repeat("0", 128), 1)
+	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runIn(t, src, dir, "-check")
+	if code != 1 || !strings.Contains(out, "--- Containerfile") || !strings.Contains(out, "+ARG PLAYWRIGHT_CORE_SHA512="+driverSum()) {
+		t.Errorf("-check of a stale checksum = %d,\n%s\nwant 1 and a diff restoring it", code, out)
+	}
+	if got := read(t, dir, "Containerfile"); got != stale {
+		t.Error("-check rewrote the Containerfile")
+	}
+	if code, out, errs := runIn(t, src, dir); code != 0 || !strings.Contains(out, "wrote Containerfile") {
+		t.Fatalf("generate = %d, %q; stderr: %s; want 0 and the Containerfile written", code, out, errs)
+	}
+	if got := read(t, dir, "Containerfile"); got != containerfile {
+		t.Errorf("Containerfile =\n%s\nwant\n%s", got, containerfile)
+	}
+}
+
+// TestArchesDiffer refuses requirements that ask for one thing on x86_64
+// and another on aarch64: the image takes one lock for both.
+func TestArchesDiffer(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements+"pyyaml==6.0.3; platform_machine == 'x86_64'\n")
+	if code, _, errs := runIn(t, src, dir); code != 1 || !strings.Contains(errs, "x86_64") || !strings.Contains(errs, "aarch64") {
+		t.Errorf("generate = %d, stderr %q; want 1, naming both architectures", code, errs)
+	}
+}
+
+// TestExtrasNamed is a requirement with an extra, requests[socks]: pip
+// check reads no extra, so the tool refuses a lock without what the extra
+// asks for, naming it and the line to add, and bounds it once pinned.
+func TestExtrasNamed(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements+"requests[socks]==2.32.5\n")
+	code, _, errs := runIn(t, src, dir)
+	if code != 1 || !strings.Contains(errs, "requests[socks]") || !strings.Contains(errs, "PySocks") {
+		t.Errorf("generate without PySocks = %d, stderr %q; want 1, naming requests[socks] and PySocks", code, errs)
+	}
+	withSocks := pinsTxt + "\n# needed by requests[socks]\nPySocks==1.7.1\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(withSocks), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs = runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	if lock := read(t, dir, "python/requirements.lock"); !strings.Contains(lock, "pysocks==1.7.1 \\\n") || !strings.Contains(lock, "requests==2.32.5 \\\n") {
+		t.Errorf("requirements.lock =\n%s\nwant requests and PySocks", lock)
+	}
+	if bounds := read(t, dir, "python/renovate-bounds.json"); !strings.Contains(bounds, `"description": "PySocks: requests 2.32.5 requires !=1.5.7,>=1.5.6."`) {
+		t.Errorf("renovate-bounds.json =\n%s\nwant PySocks bounded by requests[socks]", bounds)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), []string{"extra"}, pins.Sources{}, &stdout, &stderr); code != 2 {
+		t.Errorf("run(extra) = %d, want 2", code)
+	}
+}
+
+// TestTyFollowsPython checks ty.toml's python-version is the
+// Containerfile's Python, held by -check and written with the locks, so
+// the pull request that brings a new DHI Python minor moves it too; and a
+// repository with no ty.toml, as an app with no Python of its own, gets
+// none.
+func TestTyFollowsPython(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	if code, out, errs := runIn(t, src, dir); code != 0 || strings.Contains(out, "ty.toml") {
+		t.Fatalf("generate with no ty.toml = %d, %q; stderr: %s; want 0, and no ty.toml", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ty.toml")); err == nil {
+		t.Error("generate wrote a ty.toml where there was none")
+	}
+	const ty = "[environment]\npython-version = \"3.14\"\n\n[terminal]\nerror-on-warning = true\n"
+	if err := os.WriteFile(filepath.Join(dir, "ty.toml"), []byte(ty), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(out, "--- ty.toml") || !strings.Contains(out, `+python-version = "3.15"`) {
+		t.Errorf("-check of ty.toml on 3.14 = %d,\n%s\nwant 1 and a diff moving it to the Containerfile's 3.15", code, out)
+	}
+	if code, out, errs := runIn(t, src, dir); code != 0 || !strings.Contains(out, "wrote ty.toml") {
+		t.Fatalf("generate = %d, %q; stderr: %s; want 0, and ty.toml written", code, out, errs)
+	}
+	if got, want := read(t, dir, "ty.toml"), strings.Replace(ty, "3.14", "3.15", 1); got != want {
+		t.Errorf("ty.toml = %q, want %q", got, want)
+	}
+}

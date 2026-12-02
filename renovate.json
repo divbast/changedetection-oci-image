@@ -1,4 +1,116 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>divbast/renovate-config", "github>divbast/renovate-config:app"]
+  "extends": [
+    "github>divbast/renovate-config",
+    "github>divbast/renovate-config:app",
+    "github>divbast/changedetection-oci-image//python/renovate-bounds"
+  ],
+  "description": "ignorePaths replaces the presets' list, since Renovate does not merge the option, so it is that list with test/ added. test/go.mod replaces github.com/divbast/ci with ../.ci, the checkout just setup makes. Renovate's clone has no .ci, so Go cannot load the module there and Renovate leaves it alone. It follows the root module instead: after each Go update of the root module, go run ./cmd/modsync gives it the root's version and go.sum lines of each module both require, as the rule below says.",
+  "ignorePaths": ["**/node_modules/**", "**/bower_components/**", "**/vendor/**", "**/examples/**", "**/__tests__/**", "**/__fixtures__/**", "**/.mise/locks/**", "**/.config/mise/locks/**", "test/**"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ARG CHANGEDETECTION_VERSION and the ARG CHANGEDETECTION_COMMIT beneath it, captured together so one PR moves both, from changedetection.io's GitHub releases, which are tagged 0.70.4. The digest is the commit the tag names, which the fetch stage checks out and asserts the tag still names. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG CHANGEDETECTION_VERSION=(?<currentValue>\\S+)\\nARG CHANGEDETECTION_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "dgtlmoon/changedetection.io",
+      "datasourceTemplate": "github-releases",
+      "autoReplaceStringTemplate": "ARG CHANGEDETECTION_VERSION={{{newValue}}}\nARG CHANGEDETECTION_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. The four ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG PLAYWRIGHT_VERSION=(?<currentValue>\\S+)\\nARG PLAYWRIGHT_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "microsoft/playwright-python",
+      "datasourceTemplate": "github-tags",
+      "currentValueTemplate": "v{{{currentValue}}}",
+      "autoReplaceStringTemplate": "ARG PLAYWRIGHT_VERSION={{{replace '^v' '' newValue}}}\nARG PLAYWRIGHT_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Each package==version line of python/pins.txt, from PyPI: what the app's requirements leave unpinned, what a pinned package needs that they leave out, and the build backends the source builds need. go run ./cmd/divbast-pins regenerates the locks from them in the same PR. Renovate's own Python managers stay off python/, by the app preset.",
+      "managerFilePatterns": ["/^python/pins\\.txt$/"],
+      "matchStrings": ["(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "The packages the Containerfile's toolchain stage installs, each pinned name=version on a line of its own, to Docker Hardened Images' own build: from DHI's own Debian repository, the one that stage's apt reads alone, whose amd64 and arm64 indexes carry the same versions. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
+      "datasourceTemplate": "deb",
+      "registryUrlTemplate": "https://dhi.io/deb/debian/main?suite=trixie&components=main&binaryArch=amd64"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A changedetection.io release moves the locks with it, regenerated from its requirements.txt and checked against its Dockerfile by the repository's own command, which ci's Renovate allows.",
+      "matchDepNames": ["dgtlmoon/changedetection.io"],
+      "labels": ["changedetection"],
+      "commitMessagePrefix": "changedetection:",
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["python/**", "Containerfile"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
+      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, in the same PR.",
+      "matchDepNames": ["microsoft/playwright-python"],
+      "labels": ["playwright"],
+      "commitMessagePrefix": "build:",
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["Containerfile"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
+      "description": "A pin in python/pins.txt moves the locks with it, regenerated by the repository's own command, which ci's Renovate allows.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "labels": ["python"],
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["python/**"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
+      "description": "A new DHI Python moves the locks with it, in the DHI Python pull request, regenerated by the repository's own command, which ci's Renovate allows: the locks' header, the wheels a build backend is locked to and ty.toml's python-version name the image's Python, so a new Python minor leaves them stale until it runs.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["dhi.io/python"],
+      "matchFileNames": ["Containerfile"],
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["python/**", "ty.toml"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
+      "description": "The packages the toolchain stage installs move together, in one pull request, and merge once every check passes.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["deb"],
+      "groupName": "DHI build packages",
+      "commitMessagePrefix": "build:",
+      "automerge": true
+    },
+    {
+      "description": "The test module follows the root module: after a Go update of the root module, go mod tidy runs, then go run ./cmd/modsync gives test/go.mod the root's version, and test/go.sum the root go.sum's lines, of each module both require, and the pull request commits them with the update. modsync reads the four files and runs go mod edit alone, with no network and no checkout of divbast/ci, which ci's Renovate allows, and runs once for a branch however many updates it holds.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod"],
+      "postUpdateOptions": ["gomodTidy"],
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/modsync"],
+        "fileFilters": ["test/go.mod", "test/go.sum"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    }
+  ]
 }
