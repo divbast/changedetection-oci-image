@@ -140,6 +140,14 @@
       "enabled": true
     },
     {
+      "description": "A new major of DHI's Node, on which Playwright's driver runs, waits for approval on the Dependency Dashboard, as a Node layer's does, so a major is read before the driver runs on it. Its minors and digests merge as any other update does.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["dhi.io/node"],
+      "matchFileNames": ["Containerfile"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "The packages the toolchain stage installs move together, in one pull request, and merge once every check passes.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["deb"],
