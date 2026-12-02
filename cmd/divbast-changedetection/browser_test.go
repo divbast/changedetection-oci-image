@@ -120,6 +120,27 @@ func TestBrowserNone(t *testing.T) {
 	}
 }
 
+// TestBrowserWebDriver: with WEBDRIVER_URL set, the app has a browser of
+// another kind, so serve says nothing of a browser, and sets no
+// PLAYWRIGHT_DRIVER_URL.
+func TestBrowserWebDriver(t *testing.T) {
+	t.Parallel()
+	var r recorder
+	var stderr bytes.Buffer
+	environ := []string{"WEBDRIVER_URL=http://selenium:4444/wd/hub"}
+	if code := serve(t.Context(), setupFor(t, environ, &r), &stderr); code != 0 || r.calls != 1 || stderr.Len() != 0 {
+		t.Errorf("serve() = %d, %d starts, %q; want 0, one, nothing", code, r.calls, stderr.String())
+	}
+	if got, ok := value(t, r.env, "PLAYWRIGHT_DRIVER_URL"); ok {
+		t.Errorf("PLAYWRIGHT_DRIVER_URL = %q, want it unset", got)
+	}
+	// An empty one is no browser
+	stderr.Reset()
+	if code := serve(t.Context(), setupFor(t, []string{"WEBDRIVER_URL="}, &r), &stderr); code != 0 || stderr.String() != noBrowser {
+		t.Errorf("serve() with WEBDRIVER_URL empty = %d, %q; want 0, %q", code, stderr.String(), noBrowser)
+	}
+}
+
 // TestBrowserRefused: a token, host or port that is wrong stops serve
 // before the app starts, with one line that names the variable and never
 // the token. The token's rules are the Chromium image's own.

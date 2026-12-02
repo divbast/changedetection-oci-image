@@ -326,9 +326,9 @@ func TestHealthPort(t *testing.T) {
 		port string
 		want int
 	}{{"", 5000}, {"5055", 5055}, {"65535", 65535}} {
-		got, err := healthPort(func(string) string { return tt.port })
+		got, err := appPort(func(string) string { return tt.port })
 		if err != nil || got != tt.want {
-			t.Errorf("healthPort(%q) = %d, %v; want %d", tt.port, got, err, tt.want)
+			t.Errorf("appPort(%q) = %d, %v; want %d", tt.port, got, err, tt.want)
 		}
 	}
 	for _, port := range []string{"0", "65536", "-1", "5000x", " 5000"} {
@@ -338,5 +338,50 @@ func TestHealthPort(t *testing.T) {
 		if code != 1 || stderr.String() != want {
 			t.Errorf("health() with PORT=%q = %d, %q; want 1, %q", port, code, stderr.String(), want)
 		}
+	}
+}
+
+// TestHealthScheme: health asks over HTTPS when SSL_CERT_FILE and
+// SSL_PRIVKEY_FILE are both set, as the app then serves HTTPS on its
+// port, and over plain HTTP otherwise.
+func TestHealthScheme(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		env  map[string]string
+		port int
+		want string
+	}{
+		{nil, 5000, "http://127.0.0.1:5000"},
+		{map[string]string{"SSL_CERT_FILE": "/c.pem", "SSL_PRIVKEY_FILE": "/k.pem"}, 5000, "https://127.0.0.1:5000"},
+		{map[string]string{"SSL_CERT_FILE": "/c.pem", "SSL_PRIVKEY_FILE": "/k.pem"}, 5443, "https://127.0.0.1:5443"},
+		{map[string]string{"SSL_CERT_FILE": "/c.pem"}, 5000, "http://127.0.0.1:5000"},
+		{map[string]string{"SSL_PRIVKEY_FILE": "/k.pem"}, 5000, "http://127.0.0.1:5000"},
+		{map[string]string{"SSL_CERT_FILE": "", "SSL_PRIVKEY_FILE": "/k.pem"}, 5000, "http://127.0.0.1:5000"},
+	} {
+		if got := healthOrigin(func(k string) string { return tt.env[k] }, tt.port); got != tt.want {
+			t.Errorf("healthOrigin(%v, %d) = %q, want %q", tt.env, tt.port, got, tt.want)
+		}
+	}
+}
+
+// TestPortRefused: a PORT that is not a port stops serve first of all,
+// before any other check, with one line; empty means unset, which the
+// app takes as 5000.
+func TestPortRefused(t *testing.T) {
+	t.Parallel()
+	for _, port := range []string{"0", "65536", "-1", "5000x", " 5000", "http"} {
+		var r recorder
+		var stderr bytes.Buffer
+		s := setupFor(t, []string{"PORT=" + port, "EXTRA_PACKAGES=x"}, &r)
+		s.dir = filepath.Join(s.dir, "missing")
+		want := fmt.Sprintf("divbast-changedetection: PORT is %q; it must be a whole number from 1 to 65535\n", port)
+		if code := serve(t.Context(), s, &stderr); code != 1 || r.calls != 0 || stderr.String() != want {
+			t.Errorf("serve() with PORT=%q = %d, %d starts, %q; want 1, none, %q", port, code, r.calls, stderr.String(), want)
+		}
+	}
+	var r recorder
+	var stderr bytes.Buffer
+	if code := serve(t.Context(), setupFor(t, []string{"PORT="}, &r), &stderr); code != 0 || r.calls != 1 {
+		t.Errorf("serve() with PORT empty = %d, %d starts, %q; want 0, one", code, r.calls, stderr.String())
 	}
 }

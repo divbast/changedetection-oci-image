@@ -47,10 +47,10 @@ const killedCode = 128 + int(syscall.SIGKILL)
 // exit status of every child of this process meanwhile, the processes
 // passed to it because their parent ended first among them.
 //
-// It returns 0 once it has sent the SIGTERM and the app has ended within
-// StopBound, however it ended: the stop was asked for. Otherwise it
-// returns the app's own code, as when the app fails to start or finds its
-// port taken: Run never starts it again. If the app has not ended
+// It returns 0 for a stop it began that the app ended as a stop: by
+// exiting 0, 143 or 130, or by dying of SIGTERM or SIGINT. Otherwise it
+// returns the app's own code, as when the app fails on its way out, fails
+// to start or finds its port taken: Run never starts it again. If the app has not ended
 // StopBound after the SIGTERM, Run sends SIGKILL to its process group,
 // and returns 137 and an error saying so. A start that fails returns 1
 // and the error.
@@ -100,9 +100,6 @@ func Run(ctx context.Context, argv, env []string) (exitCode int, err error) {
 // code is Run's code for an app that ended with ws, in a stop Run began
 // when stopping is true.
 func code(ws syscall.WaitStatus, stopping bool) int {
-	if stopping {
-		return 0
-	}
 	var c int
 	switch {
 	case ws.Exited():
@@ -111,6 +108,9 @@ func code(ws syscall.WaitStatus, stopping bool) int {
 		c = 128 + int(ws.Signal())
 	default:
 		c = 1
+	}
+	if stopping && (c == 128+int(syscall.SIGTERM) || c == 128+int(syscall.SIGINT)) {
+		return 0
 	}
 	return c
 }

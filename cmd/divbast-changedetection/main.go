@@ -11,7 +11,8 @@
 //	divbast-changedetection health   check changedetection.io answers, on every address
 //	divbast-changedetection version  print the version
 //
-// serve refuses EXTRA_PACKAGES, which upstream's image installs from PyPI
+// serve refuses a PORT that is not a port, then EXTRA_PACKAGES, which
+// upstream's image installs from PyPI
 // at each start, and points to the README's plugin recipe; reads the
 // Chromium image's address, as browserURL says; checks /datastore is
 // there, that a volume or folder is mounted at it, as the kernel's mount
@@ -22,14 +23,16 @@
 //
 // with its environment, plus LISTEN_HOST=:: when LISTEN_HOST is unset or
 // empty (0.0.0.0 when the kernel has no IPv6), and PLAYWRIGHT_DRIVER_URL
-// from the Chromium image's address. PORT passes on as it is: the app
-// listens on 5000 when it is unset. A SIGTERM or SIGINT it gets becomes
-// one SIGTERM to the app; such a stop exits 0, as does one that comes
-// before the app starts, or after it ends. When the app ends on its own,
-// serve exits with its code.
+// from the Chromium image's address. With no browser of either kind set
+// up, it says so in one line. PORT passes on as it is: the app listens
+// on 5000 when it is unset. A SIGTERM or SIGINT it gets becomes one
+// SIGTERM to the app; a stop the app ends on, by the signal or with 0,
+// exits 0, as does one that comes before the app starts, or after it
+// ends. Otherwise serve exits with the app's code.
 //
 // health prints nothing when the app answers GET /login with 200 on the
-// port PORT names, 5000 when it is unset, and listens on it on every
+// port PORT names, 5000 when it is unset, over HTTPS when SSL_CERT_FILE
+// and SSL_PRIVKEY_FILE are both set, and listens on it on every
 // address, and one "login: <reason>", "listen: <reason>" or
 // "port: <reason>" line when it does not.
 //
@@ -140,6 +143,10 @@ type setup struct {
 // returns the exit code, after one line to stderr when something failed.
 func serve(ctx context.Context, s setup, stderr io.Writer) int {
 	env := lookup(s.environ)
+	if _, err := appPort(env); err != nil {
+		complain(stderr, "%v", err)
+		return 1
+	}
 	if env(extraPackages) != "" {
 		complain(stderr, `%s is not supported: build an image with your plugins as the README's "Plugins" section shows`, extraPackages)
 		return 1
@@ -173,7 +180,7 @@ func serve(ctx context.Context, s setup, stderr io.Writer) int {
 		return 0 // stopped before the app started
 	}
 	switch {
-	case own:
+	case own, env("WEBDRIVER_URL") != "":
 	case driver == "":
 		complain(stderr, "no browser is set up, so pages are fetched without one. "+
 			"To use one, run the ghcr.io/divbast/chromium image and set CHROMIUM_TOKEN_FILE or CHROMIUM_TOKEN to its token, "+
@@ -301,22 +308,24 @@ func reason(err error) error {
 	return err
 }
 
-// health checks the app, as package probe does, on the port PORT names.
+// health checks the app, as package probe does, on the port PORT names,
+// over HTTPS when the app serves it.
 func health(ctx context.Context, getenv func(string) string, proc string, stderr io.Writer) int {
-	port, err := healthPort(getenv)
+	port, err := appPort(getenv)
 	if err != nil {
 		// A failed write to stderr leaves nowhere better to report it.
 		_, _ = fmt.Fprintln(stderr, "port:", err)
 		return 1
 	}
 	return probe.Probe(ctx, probe.Options{
-		Origin: "http://127.0.0.1:" + strconv.Itoa(port), Within: within, Port: port, Proc: proc,
+		Origin: healthOrigin(getenv, port), Within: within, Port: port, Proc: proc,
 	}, stderr)
 }
 
-// healthPort is the port PORT names, or defaultPort when it is unset or
-// empty.
-func healthPort(getenv func(string) string) (int, error) {
+// appPort is the port PORT names, or defaultPort when it is unset or
+// empty. serve refuses any other PORT before anything else, and health
+// says so.
+func appPort(getenv func(string) string) (int, error) {
 	v := getenv("PORT")
 	if v == "" {
 		return defaultPort, nil
@@ -326,6 +335,17 @@ func healthPort(getenv func(string) string) (int, error) {
 		return 0, fmt.Errorf("PORT is %q; it must be a whole number from 1 to 65535", v)
 	}
 	return n, nil
+}
+
+// healthOrigin is where health asks: the app on loopback, at port, over
+// HTTPS when SSL_CERT_FILE and SSL_PRIVKEY_FILE are both set, as the app
+// then serves HTTPS there, and over plain HTTP otherwise.
+func healthOrigin(getenv func(string) string, port int) string {
+	scheme := "http"
+	if getenv("SSL_CERT_FILE") != "" && getenv("SSL_PRIVKEY_FILE") != "" {
+		scheme = "https"
+	}
+	return scheme + "://127.0.0.1:" + strconv.Itoa(port)
 }
 
 // complain writes one line to stderr, after the command's name.

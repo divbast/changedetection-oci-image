@@ -6,13 +6,17 @@
 // reaches it.
 //
 // The login page is rendered by the app's own views, with 200, whether or
-// not a password is set, and needs no session. The probe follows no
+// not a password is set, and needs no session. When the app serves HTTPS
+// on its port, with a certificate of the user's own, the probe asks over
+// HTTPS and checks no certificate: it asks only whether the app answers on
+// loopback, where nothing else can answer for it. The probe follows no
 // redirect, and reports one as the status it is: a check that followed
 // it would pass on whatever answered there.
 package probe
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +36,7 @@ const readAtMost = 1 << 20
 // Options say where the app is, and how long it has to answer.
 type Options struct {
 	// Origin is the app's address from inside the container,
-	// http://127.0.0.1:5000 by default.
+	// http://127.0.0.1:5000 by default, or https:// when it serves HTTPS.
 	Origin string
 	Within time.Duration
 	// Port, when not 0, is the port the app must listen on on every
@@ -96,7 +100,14 @@ func login(ctx context.Context, o Options) error {
 	return nil
 }
 
-// noRedirects reports a redirect as its status instead of following it.
+// noRedirects reports a redirect as its status instead of following it,
+// and over HTTPS takes whatever certificate the app has.
 var noRedirects = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	Transport: &http.Transport{
+		// The app's own certificate, which names no loopback address and
+		// no CA here signed: the probe connects to 127.0.0.1 alone, inside
+		// the container, and asks only whether the app answers there
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // G402: loopback health only, as the comment above says
+	},
 }

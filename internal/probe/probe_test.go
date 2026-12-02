@@ -5,6 +5,8 @@ package probe
 
 import (
 	"bytes"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +43,45 @@ func TestHealthLogin200(t *testing.T) {
 	var stderr bytes.Buffer
 	if code := Probe(t.Context(), Options{Origin: answer(t, http.StatusOK), Within: time.Second}, &stderr); code != 0 || stderr.Len() != 0 {
 		t.Errorf("Probe() = %d, %q; want 0 and nothing", code, stderr.String())
+	}
+}
+
+// TestHealthLoginHTTPS: when the app serves HTTPS on its port, with its
+// own certificate, which no client here can check, health asks /login
+// over HTTPS, without checking the certificate, and passes on 200; its
+// failures are the same login: lines.
+func TestHealthLoginHTTPS(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		status   int
+		wantCode int
+		want     string
+	}{
+		{http.StatusOK, 0, ""},
+		{http.StatusFound, 1, "login: GET /login answered 302, want 200\n"},
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/login" || r.Method != http.MethodGet {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(tt.status)
+		}))
+		t.Cleanup(srv.Close)
+		var stderr bytes.Buffer
+		if code := Probe(t.Context(), Options{Origin: srv.URL, Within: time.Second}, &stderr); code != tt.wantCode || stderr.String() != tt.want {
+			t.Errorf("Probe() over HTTPS, %d = %d, %q; want %d, %q", tt.status, code, stderr.String(), tt.wantCode, tt.want)
+		}
+	}
+	// Plain HTTP to an HTTPS port is one login: line
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the plain request's TLS error, expected here
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	var stderr bytes.Buffer
+	plain := "http://" + srv.Listener.Addr().String()
+	if code := Probe(t.Context(), Options{Origin: plain, Within: time.Second}, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "login: GET /login answered 400") {
+		t.Errorf("Probe() over HTTP to an HTTPS port = %d, %q; want 1 and a login: line", code, stderr.String())
 	}
 }
 
