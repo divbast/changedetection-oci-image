@@ -5,9 +5,11 @@
 # Adds changedetection.io plugins to the image, in a new image of your own.
 # Put this file in a folder with plugins.txt, which lists the packages to
 # install: each pinned with ==, or a wheel or source release in this
-# folder, and each with its --hash=sha256:. pip installs nothing whose
-# hash it was not given, and nothing whose hash differs. Then build it,
-# with PYTHON_DEV_IMAGE read from the image's label:
+# folder, and each with its --hash=sha256:. pip installs no package that
+# plugins.txt does not list with its hash, and no file whose hash
+# differs. The hashes cover the packages pip installs, and nothing a
+# source release's build fetches, as the end of this comment says. Then
+# build it, with PYTHON_DEV_IMAGE read from the image's label:
 #
 #   docker build -f Containerfile \
 #     --build-arg PYTHON_DEV_IMAGE="$(docker image inspect --format \
