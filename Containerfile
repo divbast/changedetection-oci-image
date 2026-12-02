@@ -630,11 +630,12 @@ COPY --from=probe --chown=65532:65532 /out/datastore /datastore
 # Numbers and prices in en_US's form, as upstream's image sets; no .pyc
 # written at run time, on a read-only root, which the build compiled
 # already; each log line to the engine as it is written; temporary files
-# in /tmp, the one tmpfs; and no check for a newer release, which users
-# may turn on with DISABLE_VERSION_CHECK=false. Playwright needs nothing
-# set: the app only connects to a browser over PLAYWRIGHT_DRIVER_URL,
-# which never looks for a browser of Playwright's own, and never fetches
-# one.
+# in /tmp, the one tmpfs, 2 GiB in the contract, as a backup's restore
+# unpacks the whole backup there; and no check for a newer release,
+# which users may turn on with DISABLE_VERSION_CHECK=false. Playwright
+# needs nothing set: the app only connects to a browser over
+# PLAYWRIGHT_DRIVER_URL, which never looks for a browser of Playwright's
+# own, and never fetches one.
 ENV LC_ALL=en_US.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -27,10 +27,11 @@ import (
 
 // What the image's contract says of every container here.
 const (
-	// tmpfsSize is the size of /tmp every container here runs with. It is
-	// still the template's: what the app needs there is yet to be
-	// measured, and the contract's size set from that.
-	tmpfsSize = "16m"
+	// tmpfsSize is the size of /tmp every container here runs with, the
+	// contract's: about twice the most the app was measured to write
+	// there, 1,082 MiB, while it restored a backup at the largest size
+	// its own limits let a restore unpack.
+	tmpfsSize = "2g"
 	// appPort serves changedetection.io's pages, its API and /mcp/v1.
 	appPort = 5000
 	// datastoreDir is where the app keeps its watches and settings: a
