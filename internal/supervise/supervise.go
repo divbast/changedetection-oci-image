@@ -29,8 +29,10 @@ import (
 // StopBound is how long the app has to end after the SIGTERM before Run
 // kills its process group: under the engine's default stop timeout of
 // 10 s, since the engine's own SIGKILL would leave Run nothing to say.
-// Provisional: it is to be measured over the acceptance suite's stops,
-// and confirmed, before the image is published.
+// Measured stops took 0.3 to 1.2 s. A stop during a fetch from a site
+// that never answers outlasts it, since the app waits for the fetch,
+// minutes at its default timeout and retries; Run then kills it, and
+// returns 137, by decision.
 const StopBound = 8 * time.Second
 
 // stopBound is StopBound, which the tests shorten.
