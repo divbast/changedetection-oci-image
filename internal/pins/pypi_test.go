@@ -257,3 +257,57 @@ func TestChooseBuildFilesFollowsPython(t *testing.T) {
 		}
 	}
 }
+
+// TestChooseFilesCompiledWheels is the one package the lock takes PyPI's
+// compiled wheels of, tiktoken: the Linux glibc wheel of the image's
+// Python for each architecture, never the free-threaded, musl or source
+// files; and a release with no such wheel for one architecture is refused.
+// Every other package with the same files still comes from source.
+func TestChooseFilesCompiledWheels(t *testing.T) {
+	t.Parallel()
+	release := func(name string, arches ...string) []file {
+		files := make([]file, 0, 1+3*len(arches))
+		files = append(files, sdist(name+"-0.14.0.tar.gz"))
+		for _, a := range arches {
+			files = append(files,
+				wheel(name+"-0.14.0-cp315-cp315-manylinux_2_28_"+a+".whl"),
+				wheel(name+"-0.14.0-cp315-cp315t-manylinux_2_28_"+a+".whl"),
+				wheel(name+"-0.14.0-cp315-cp315-musllinux_1_2_"+a+".whl"))
+		}
+		return files
+	}
+	srv := fakePyPI(t, map[string][]file{
+		"tiktoken/0.14.0": release("tiktoken", "x86_64", "aarch64"),
+		"tiktoken/0.15.0": func() []file {
+			f := release("tiktoken", "x86_64")
+			for i := range f {
+				f[i].Filename = strings.ReplaceAll(f[i].Filename, "0.14.0", "0.15.0")
+			}
+			return f
+		}(),
+		"rustlib/0.14.0": release("rustlib", "x86_64", "aarch64"),
+	})
+	c := &PyPI{Base: srv.URL, Client: srv.Client(), Python: "3.15"}
+
+	got, err := ChooseFiles(t.Context(), c, Pinned{Name: "tiktoken", Version: "0.14.0"})
+	names := make([]string, 0, len(got.Files))
+	for _, f := range got.Files {
+		names = append(names, f.Name)
+	}
+	slices.Sort(names)
+	want := []string{"tiktoken-0.14.0-cp315-cp315-manylinux_2_28_aarch64.whl", "tiktoken-0.14.0-cp315-cp315-manylinux_2_28_x86_64.whl"}
+	if err != nil || !slices.Equal(names, want) || got.FromSource || !got.CompiledWheels {
+		t.Errorf("ChooseFiles(tiktoken) = %v, from source %t, compiled wheels %t, %v; want %v, as compiled wheels", names, got.FromSource, got.CompiledWheels, err, want)
+	}
+
+	if _, err = ChooseFiles(t.Context(), c, Pinned{Name: "tiktoken", Version: "0.15.0"}); err == nil ||
+		!strings.Contains(err.Error(), "tiktoken 0.15.0") || !strings.Contains(err.Error(), "aarch64") {
+		t.Errorf("ChooseFiles(tiktoken 0.15.0) with no aarch64 wheel = %v; want an error naming it and aarch64", err)
+	}
+
+	// Any other package's compiled wheels are never taken
+	other, err := ChooseFiles(t.Context(), c, Pinned{Name: "rustlib", Version: "0.14.0"})
+	if err != nil || len(other.Files) != 1 || other.Files[0].Name != "rustlib-0.14.0.tar.gz" || !other.FromSource || other.CompiledWheels {
+		t.Errorf("ChooseFiles(rustlib) = %+v, %v; want its source release alone", other, err)
+	}
+}

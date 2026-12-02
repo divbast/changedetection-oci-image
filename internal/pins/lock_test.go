@@ -74,3 +74,26 @@ six==1.17.0 \
 		t.Errorf("WriteLock() of a yanked release with no reason =\n%s\nwant its comment to say it is yanked", got)
 	}
 }
+
+// TestLockCompiledWheels writes the one package the lock takes compiled
+// wheels of with a hash for each, outside --no-binary, saying why.
+func TestLockCompiledWheels(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	err := WriteLock(&b, Lock{Packages: []Locked{
+		{
+			Name: "tiktoken", Version: "0.14.0", Why: "pins.txt: needed by litellm", CompiledWheels: true,
+			Files: []File{{Name: "a.whl", SHA256: "bb"}, {Name: "b.whl", SHA256: "aa"}},
+		},
+		{Name: "ujson", Version: "6.0.0", Why: "pinned by upstream", FromSource: true, Files: []File{{Name: "ujson-6.0.0.tar.gz", SHA256: "cc"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "--no-binary ujson\n\n" +
+		"# pins.txt: needed by litellm; PyPI's compiled wheels: its source release carries no Cargo.lock to hold its Rust crates to\n" +
+		"tiktoken==0.14.0 \\\n    --hash=sha256:aa \\\n    --hash=sha256:bb\n"
+	if got := b.String(); !strings.HasPrefix(got, want) {
+		t.Errorf("WriteLock() =\n%s\nwant it to start\n%s", got, want)
+	}
+}

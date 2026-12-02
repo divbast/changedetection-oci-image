@@ -102,9 +102,11 @@ To be written once the image is built and measured.
   lines reads, and a pin for one build alone says `builds <package>
   alone`; the depType each manager gives a line keeps a rule for one
   environment's pin off another's
-- **A source release with Rust code and no Cargo.lock**, as tiktoken's,
-  builds with the lock `python/cargo/<release>.Cargo.lock` holds for it,
-  and the build fails on one that has none
+- **A source release with Rust code and no Cargo.lock** fails the build.
+  tiktoken's carries none, nor does its tag, so it is the one package the
+  lock takes PyPI's compiled wheels of, one for each architecture, by
+  name in `internal/pins`' `CompiledWheelReason`; any other package with
+  no source release to build is refused
 - **Which file each package installs from:** its pure wheel when that is
   all the wheels it ships; otherwise its source release, built in the image
   against DHI's libraries. A package that ships compiled wheels beside a

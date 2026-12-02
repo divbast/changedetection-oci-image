@@ -101,15 +101,12 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
 # each source release, fetched by cargo, which checks each against that
 # release's Cargo.lock: the one nearest its top, wherever it sits, as
 # litellm's in litellm/rust and hf-xet's in hf_xet. A source release with
-# a Cargo.toml near its top and no
-# Cargo.lock, as tiktoken's, takes the lock python/cargo/ holds for that
-# release, and the build fails on one that has none, rather than letting
-# cargo choose the crates. Only the files are unpacked: cargo fetch
-# compiles nothing. Each fetch gets three retries, 10s, 30s and 90s apart,
+# a Cargo.toml near its top and no Cargo.lock fails the build, rather than
+# letting cargo choose the crates. Only the files are unpacked: cargo
+# fetch compiles nothing. Each fetch gets three retries, 10s, 30s and 90s apart,
 # so one dropped connection does not cost the daily slot.
 FROM toolchain AS fetch
 COPY python/files.txt /src/python/
-COPY python/cargo/ /src/python/cargo/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
@@ -123,7 +120,6 @@ RUN retry() { \
     export CARGO_HOME=/cargo; \
     for sdist in /dl/*.tar.gz; do \
         listing=$(tar -tzf "${sdist}"); \
-        top=${listing%%/*}; \
         lock=$(awk -F/ '/(^|\/)Cargo\.lock$/ && NF <= 4 { print NF, $0 }' <<<"${listing}" | sort -n | sed -n '1s/^[0-9]* //p'); \
         manifest=$(awk -F/ '/(^|\/)Cargo\.toml$/ && NF <= 4 { print NF, $0 }' <<<"${listing}" | sort -n | sed -n '1s/^[0-9]* //p'); \
         [[ -n "${lock}${manifest}" ]] || continue; \
@@ -132,11 +128,8 @@ RUN retry() { \
         install -d /tmp/sdist; \
         tar -xzf "${sdist}" -C /tmp/sdist; \
         if [[ ! -f "/tmp/sdist/${dir}Cargo.lock" ]]; then \
-            if [[ ! -f "/src/python/cargo/${top}.Cargo.lock" ]]; then \
-                echo "ERROR: ${sdist##*/} has Rust code and no Cargo.lock, and python/cargo/ has no ${top}.Cargo.lock for it" >&2; \
-                exit 1; \
-            fi; \
-            cp "/src/python/cargo/${top}.Cargo.lock" "/tmp/sdist/${dir}Cargo.lock"; \
+            echo "ERROR: ${sdist##*/} has Rust code and no Cargo.lock to hold its crates to" >&2; \
+            exit 1; \
         fi; \
         retry cargo fetch --locked --manifest-path "/tmp/sdist/${dir}Cargo.toml"; \
         echo "${sdist##*/}: the crates of ${dir}Cargo.lock"; \
@@ -145,7 +138,11 @@ RUN retry() { \
 
 # The Python packages, from requirements.lock: the pure ones from their
 # wheels, and those with C or Rust code built here from their source
-# releases, against DHI's libraries, with no network at all.
+# releases, against DHI's libraries, with no network at all, but one:
+# tiktoken, whose source release carries no Cargo.lock, nor does its tag,
+# so its Rust crates could not be held to one; it comes as PyPI's
+# compiled wheel for each architecture, which the lock names by sha256
+# and divbast-pins takes for it alone.
 # --check-build-dependencies holds each build to what its pyproject.toml
 # asks for, from a build venv that never ships, whose bin/ comes first on
 # PATH, since maturin, meson, ninja and cmake run as programs. Each Rust
@@ -170,7 +167,6 @@ FROM toolchain AS deps
 COPY --from=fetch /dl /dl
 COPY --from=fetch /cargo /cargo
 COPY python/requirements.lock python/build.lock python/build-jq.lock python/build-litellm.lock /src/python/
-COPY python/cargo/ /src/python/cargo/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV CARGO_HOME=/cargo \
     CARGO_NET_OFFLINE=true \
@@ -195,7 +191,7 @@ RUN --network=none python3 -m venv /opt/build \
     && rm /tmp/first.lock /tmp/numpy.lock
 # Every other package but those built on their own below.
 RUN --network=none others="$(awk -v RS= -v ORS='\n\n' \
-        'NR == 1 || $0 !~ "(^|\n)(cffi|greenlet|numpy|charset-normalizer|chardet|jq|litellm|opencv-python-headless|tiktoken)=="' \
+        'NR == 1 || $0 !~ "(^|\n)(cffi|greenlet|numpy|charset-normalizer|chardet|jq|litellm|opencv-python-headless)=="' \
         /src/python/requirements.lock)" \
     && printf '%s' "${others}" >/tmp/others.lock \
     && PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
@@ -211,19 +207,6 @@ RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)(charset-nor
         PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
         --check-build-dependencies --require-hashes -w /wheels -r /tmp/speedups.lock \
     && rm /tmp/speedups.lock
-# tiktoken's source release carries no Cargo.lock, so it builds from its
-# tree with python/cargo/'s lock for it put in, after the file is checked
-# against the sha256 requirements.lock names for it.
-RUN --network=none awk '/^tiktoken==/ { version = $1; sub(/^tiktoken==/, "", version) } \
-        version != "" && /--hash=sha256:/ { sub(/.*--hash=sha256:/, ""); print version, $1; exit }' \
-        /src/python/requirements.lock >/tmp/tiktoken \
-    && read -r version sum </tmp/tiktoken \
-    && echo "${sum}  /dl/tiktoken-${version}.tar.gz" | sha256sum -c --quiet - \
-    && tar -xzf "/dl/tiktoken-${version}.tar.gz" -C /tmp \
-    && cp "/src/python/cargo/tiktoken-${version}.Cargo.lock" "/tmp/tiktoken-${version}/Cargo.lock" \
-    && PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
-        --check-build-dependencies -w /wheels "/tmp/tiktoken-${version}" \
-    && rm -rf "/tmp/tiktoken-${version}" /tmp/tiktoken
 # OpenCV, from opencv-python-headless's source release, with the modules
 # changedetection.io calls, core, imgproc and imgcodecs, the two OpenCV 5
 # builds them on, flann and geometry, features, without which the Python
@@ -619,8 +602,11 @@ ENV LC_ALL=en_US.UTF-8 \
     PYTHONPATH=/opt/plugins
 
 # The licences label names this repository's licence and
-# changedetection.io's. Everything else the image adds carries its own:
-# each Python package's in its dist-info, Node's and each DHI package's in
+# changedetection.io's alone, for now: the full expression of everything
+# the image ships, generated from the shipped packages and held to them by
+# a check, as SABnzbd's and Calibre's labels are, is still to be done.
+# Until then each file carries its own: each Python package's in its
+# dist-info, Node's and each DHI package's in
 # /usr/share/doc/<package>/copyright, and poppler's and its libraries' in
 # /usr/local/share/doc/poppler. The SBOM label is what ci's scan reads.
 # The plugin recipe builds in the -dev image named here, whose Python is

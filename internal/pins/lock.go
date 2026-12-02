@@ -44,6 +44,9 @@ func WriteLock(w io.Writer, l Lock) error {
 		if p.FromSource {
 			why += "; built from source"
 		}
+		if reason, ok := CompiledWheelReason(Normalize(p.Name)); ok && p.CompiledWheels {
+			why += "; PyPI's compiled wheels: " + reason
+		}
 		switch {
 		case p.Yanked && p.YankedReason != "":
 			why += "; yanked on PyPI: " + p.YankedReason

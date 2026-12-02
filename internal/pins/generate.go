@@ -178,6 +178,7 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	}
 	pypi := *src.PyPI
 	pypi.Delays = src.Delays
+	pypi.Python = args.PythonVersion
 	locked, err := choose(ctx, &pypi, runtime, ChooseFiles)
 	if err != nil {
 		return nil, nil, err

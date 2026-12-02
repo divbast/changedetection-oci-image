@@ -76,12 +76,17 @@ COMPILED = {
     "rapidfuzz": ["rapidfuzz.fuzz_cpp", "rapidfuzz.distance._initialize_cpp"],
     "regex": ["regex._regex"],
     "rpds-py": ["rpds.rpds"],
-    "tiktoken": ["tiktoken._tiktoken"],
     "tokenizers": ["tokenizers.tokenizers"],
     "websockets": ["websockets.speedups"],
     "yarl": ["yarl._quoting_c"],
     "zope-interface": ["zope.interface._zope_interface_coptimizations"],
 }
+
+# The one package the lock takes PyPI's compiled wheels of, rather than
+# its source release: tiktoken, whose source release carries no
+# Cargo.lock to hold its Rust crates to. Its compiled module must load,
+# from a manylinux wheel, and it must stay out of --no-binary.
+WHEELS = {"tiktoken": ["tiktoken._tiktoken"]}
 
 # What changedetection.io imports beside the compiled modules above, which
 # must load.
@@ -143,7 +148,18 @@ def check_compiled(lock: pathlib.Path, fail: Callable[[str], None]) -> str:
     check_pure(built & PURE, fail)
     for name in sorted(built & COMPILED.keys()):
         check_modules(name, fail)
-    return f"{len(built & COMPILED.keys())} packages built from source load their compiled modules"
+    for name in sorted(WHEELS):
+        if name in built:
+            fail(f"{name} is built from source, and this check takes it from PyPI's compiled wheel: change WHEELS")
+            continue
+        tags = importlib.metadata.distribution(name).read_text("WHEEL") or ""
+        if not re.search(r"^Tag: \S+-manylinux_\S+$", tags, re.MULTILINE):
+            fail(f"{name} was not installed from a manylinux wheel, but from one tagged {tags.split()}")
+        check_modules(name, fail, WHEELS)
+    return (
+        f"{len(built & COMPILED.keys())} packages built from source load their compiled modules, "
+        f"and {', '.join(sorted(WHEELS))} from PyPI's wheel"
+    )
 
 
 def check_pure(names: set[str], fail: Callable[[str], None]) -> None:
@@ -154,14 +170,14 @@ def check_pure(names: set[str], fail: Callable[[str], None]) -> None:
             fail(f"{name} should be pure Python, and installed {', '.join(shared)}")
 
 
-def check_modules(name: str, fail: Callable[[str], None]) -> None:
-    """Check name, a package built from source, installed shared objects, and its compiled modules load from them."""
+def check_modules(name: str, fail: Callable[[str], None], modules: dict[str, list[str]] = COMPILED) -> None:
+    """Check name, a package with compiled code, installed shared objects, and its compiled modules load from them."""
     files = importlib.metadata.distribution(name).files or []
     shared = sorted(str(f) for f in files if str(f).endswith(".so"))
     if not shared:
         fail(f"{name} installed no compiled module: its build left out its C or Rust code")
         return
-    for entry in COMPILED[name]:
+    for entry in modules[name]:
         module, _, function = entry.partition(":")
         try:
             loaded = importlib.import_module(module)

@@ -84,6 +84,24 @@ type PyPI struct {
 	Client *http.Client
 	// Delays are the waits between tries: DefaultDelays when nil.
 	Delays []time.Duration
+	// Python is the image's Python, major.minor, whose wheels ChooseFiles
+	// takes for a package CompiledWheelReason names.
+	Python string
+}
+
+// CompiledWheelReason says why the lock takes PyPI's compiled wheels of
+// the package of normalised name, and false for every package it does not:
+// each other package with compiled code comes from its source release.
+// tiktoken is the one: its source release carries no Cargo.lock, nor does
+// its tag, so the Rust crates a build of it would take could not be held
+// to one.
+func CompiledWheelReason(name string) (string, bool) {
+	switch name {
+	case "tiktoken":
+		return "its source release carries no Cargo.lock to hold its Rust crates to", true
+	default:
+		return "", false
+	}
 }
 
 // File is one file of a release. Yanked is PyPI's mark on a release
@@ -173,6 +191,9 @@ type Locked struct {
 	// FromSource is true for a source release, which the build turns into
 	// a wheel.
 	FromSource bool
+	// CompiledWheels is true for the one package the lock takes PyPI's
+	// compiled wheels of, as CompiledWheelReason says.
+	CompiledWheels bool
 	// Yanked is true for a release PyPI has yanked that upstream pins with
 	// ==, which pip installs all the same, and YankedReason PyPI's reason.
 	Yanked       bool
@@ -223,6 +244,9 @@ func ChooseFiles(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 		}
 		l.Yanked, l.YankedReason = true, reason
 	}
+	if reason, ok := CompiledWheelReason(Normalize(p.Name)); ok {
+		return compiledWheels(&l, files, c.Python, reason)
+	}
 	compiled := slices.ContainsFunc(files, platformWheel)
 	if i := slices.IndexFunc(files, pure); i >= 0 && !compiled {
 		l.Files = []File{files[i]}
@@ -240,6 +264,34 @@ func ChooseFiles(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 		return Locked{}, fmt.Errorf("%s %s ships compiled wheels, so it has C code to build, and no source release on PyPI to build it from", p.Name, p.Version)
 	}
 	return Locked{}, fmt.Errorf("%s %s has neither a pure wheel nor a source release on PyPI", p.Name, p.Version)
+}
+
+// compiledWheels returns l with the Linux glibc wheels of files built for
+// python, major.minor, and its own ABI, never the free-threaded one, for
+// each architecture the image builds for, and why it takes them: the
+// files of a package CompiledWheelReason names. A release with no such
+// wheel for one architecture is an error, naming it.
+func compiledWheels(l *Locked, files []File, python, reason string) (Locked, error) {
+	cp, err := cpythonTag(python)
+	if err != nil {
+		return Locked{}, fmt.Errorf("%s %s: %w", l.Name, l.Version, err)
+	}
+	for _, arch := range arches {
+		var found []File
+		for _, f := range files {
+			if _, abi, _, ok := wheelTags(f.Name); ok && glibcWheel(f, cp) == arch &&
+				slices.ContainsFunc(abi, func(a string) bool { return a == cp || a == "abi3" || a == "none" }) {
+				found = append(found, f)
+			}
+		}
+		if len(found) == 0 {
+			return Locked{}, fmt.Errorf("%s %s has no Linux glibc wheel for %s and %s on PyPI, which the lock takes of it, as %s",
+				l.Name, l.Version, cp, arch, reason)
+		}
+		l.Files = append(l.Files, found...)
+	}
+	l.CompiledWheels = true
+	return *l, nil
 }
 
 // olderCPython reports whether t, a CPython 3 interpreter tag, is cp or
