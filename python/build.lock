@@ -35,8 +35,6 @@ hatchling==1.33.0 \
 
 # pins.txt: builds chardet from source, for mypy
 librt==0.17.0 \
-    --hash=sha256:4ae97bb49097ecdbc974f9ca4574ab2ce5827a0e5c362887dcb5a423c1024a6c \
-    --hash=sha256:a91a9bf401629d570614308a04625d9b66fb6e6edda57b90551b5d62e0d69fa9 \
     --hash=sha256:d32a83e07306f4dad53a264671b55380e418f51d4420da85273725492189f95c \
     --hash=sha256:dfbee84c9e0bf961781e45201e1ad110dc4e85d9ad3bad266193300d61f842ef
 
@@ -102,17 +100,9 @@ scikit-build==0.19.1 \
 scikit-build-core==1.1.2 \
     --hash=sha256:7f4f959a467692db50bdd1ea7ce1507f2c7972e6023b753ee302d169bc4cec85
 
-# pins.txt: builds tiktoken from source, for setuptools-rust
-semantic-version==2.10.0 \
-    --hash=sha256:de78a3b8e0feda74cabc54aab2da702113e33ac9d9eb9d2389bcf1f58b7d9177
-
-# pins.txt: builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, tiktoken, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+# pins.txt: builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
 setuptools==84.2.1 \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
-
-# pins.txt: builds tiktoken from source
-setuptools-rust==1.13.0 \
-    --hash=sha256:666439c4d90e968bb625bcf87ec0aa02b4f49e599d2f5dc255c633a04e8eca99
 
 # pins.txt: builds chardet and lazy-object-proxy from source, for hatch-vcs and its own build
 setuptools-scm==10.3.4 \
@@ -134,6 +124,6 @@ typing-extensions==4.16.0 \
 vcs-versioning==2.6.0 \
     --hash=sha256:f8bebd1302ebc12e67ceb30fc7dd698ec969414b6fa43b30c3f14ac9b1e72c41
 
-# pins.txt: builds jq, tiktoken and zope-interface from source, and opencv-python-headless, for scikit-build
+# pins.txt: builds jq and zope-interface from source, and opencv-python-headless, for scikit-build
 wheel==0.48.0 \
     --hash=sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab

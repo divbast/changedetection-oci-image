@@ -338,10 +338,10 @@ func TestPlaywrightBuildBackends(t *testing.T) {
 	}
 }
 
-// TestSetPlaywrightBackends moves each pin for Playwright's build alone
+// TestSetScopeBackends moves each pin for Playwright's build alone
 // to the version playwright-python's pyproject.toml asks for with ==,
 // and nothing else.
-func TestSetPlaywrightBackends(t *testing.T) {
+func TestSetScopeBackends(t *testing.T) {
 	t.Parallel()
 	in := "# builds cffi from source\nsetuptools==84.2.1\n\n" +
 		"# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.8.0\n\n" +
@@ -351,7 +351,7 @@ func TestSetPlaywrightBackends(t *testing.T) {
 		"# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.9.0\n\n" +
 		"# builds playwright alone\nsetuptools-scm==8.3.1\n\n" +
 		"# builds playwright alone, for auditwheel\npyelftools==0.32\n"
-	if got := string(SetPlaywrightBackends([]byte(in), []byte(pyproject))); got != want {
-		t.Errorf("SetPlaywrightBackends() =\n%s\nwant\n%s", got, want)
+	if got := string(SetScopeBackends([]byte(in), PlaywrightScope, []byte(pyproject))); got != want {
+		t.Errorf("SetScopeBackends() =\n%s\nwant\n%s", got, want)
 	}
 }

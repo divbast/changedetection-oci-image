@@ -490,7 +490,7 @@ zope-event==6.2
 # needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
 zope-interface==8.7
 
-# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, tiktoken, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
 setuptools==84.2.1
 
 # builds aiohttp and brotli from source
@@ -529,13 +529,7 @@ distro==1.9.0
 # builds pillow from source
 pybind11==3.1.0
 
-# builds tiktoken from source
-setuptools-rust==1.13.0
-
-# builds tiktoken from source, for setuptools-rust
-semantic-version==2.10.0
-
-# builds jq, tiktoken and zope-interface from source, and opencv-python-headless, for scikit-build
+# builds jq and zope-interface from source, and opencv-python-headless, for scikit-build
 wheel==0.48.0
 
 # builds frozenlist, numpy, opencv-python-headless, propcache, pyyaml, rapidfuzz and yarl from source, for their own backends, meson-python, scikit-build, scikit-build-core, hatchling and setuptools-scm

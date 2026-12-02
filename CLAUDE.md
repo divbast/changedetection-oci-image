@@ -94,19 +94,30 @@ To be written once the image is built and measured.
   `python/renovate-bounds.json` (a Renovate preset `renovate.json`
   extends), `ty.toml`'s `python-version`, the Containerfile's
   `PLAYWRIGHT_DRIVER_VERSION` and `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
-  pins for Playwright's build alone, at the versions playwright-python's
-  `pyproject.toml` pins in `[build-system]`
+  pins for each build alone, at the versions that package's own
+  `pyproject.toml` pins with `==` in `[build-system]`: Playwright's from
+  its tag, jq's and litellm's from the source release the lock takes,
+  read from the archive, checked by its sha256, and never run. Renovate
+  proposes none of those pins itself; the package's own pull request moves
+  them, and the tool fails when a build venv misses what its
+  `[build-system]` asks for
 - **A package may be pinned once for each environment**: the runtime,
   build.lock, and each package's build alone. A build.lock pin's comment
   says `builds <packages> from source`, which Renovate's manager for those
   lines reads, and a pin for one build alone says `builds <package>
   alone`; the depType each manager gives a line keeps a rule for one
-  environment's pin off another's
+  environment's pin off another's. A build.lock comment may name only
+  packages the lock builds from source, so a pin left behind by a build
+  that went fails the check
 - **A source release with Rust code and no Cargo.lock** fails the build.
   tiktoken's carries none, nor does its tag, so it is the one package the
   lock takes PyPI's compiled wheels of, one for each architecture, by
   name in `internal/pins`' `CompiledWheelReason`; any other package with
-  no source release to build is refused
+  no source release to build is refused, and so is any other compiled
+  wheel in requirements.lock
+- **A build venv takes pure wheels**, but for the build tools
+  `CompiledBuildToolReason` names, which only run while the image builds
+  and never reach it: maturin, ninja, librt and ast-serialize
 - **Which file each package installs from:** its pure wheel when that is
   all the wheels it ships; otherwise its source release, built in the image
   against DHI's libraries. A package that ships compiled wheels beside a

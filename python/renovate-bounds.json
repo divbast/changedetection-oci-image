@@ -1139,22 +1139,6 @@
       "allowedVersions": "~=4.52.0"
     },
     {
-      "description": "semantic-version: setuptools-rust 1.13.0 requires <3,>=2.8.2.",
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchDatasources": [
-        "pypi"
-      ],
-      "matchPackageNames": [
-        "semantic-version"
-      ],
-      "matchDepTypes": [
-        "build"
-      ],
-      "allowedVersions": "<3,>=2.8.2"
-    },
-    {
       "description": "tiktoken: litellm 1.111.1 requires <1.0,>=0.14.0.",
       "matchManagers": [
         "custom.regex"

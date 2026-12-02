@@ -123,7 +123,7 @@ func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin, locked []Lo
 	if err != nil {
 		return nil, err
 	}
-	errs = append(errs, lockedMeets(project, projectURL, locked, envs), backendsMeet(project, projectURL, pins, envs))
+	errs = append(errs, lockedMeets(project, projectURL, locked, envs), backendsMeet(project, projectURL, pins, PlaywrightScope, envs))
 	if checkErr := errors.Join(errs...); checkErr != nil {
 		return nil, checkErr
 	}
@@ -257,35 +257,37 @@ func lockedMeets(project []byte, where string, locked []Locked, envs []MarkerEnv
 	return errors.Join(errs...)
 }
 
-// SetPlaywrightBackends returns pinsTxt with each pin under a
-// "# builds playwright alone" comment that names a package project,
-// playwright-python's pyproject.toml, asks for with == in its
-// [build-system] requires set to that version, so a playwright-python
-// tag that moves its build backends moves these pins in the same pull
-// request. Anything else in pinsTxt is left as it is, and backendsMeet
-// then checks what is left.
-func SetPlaywrightBackends(pinsTxt, project []byte) []byte {
+// scopeLine is a pins.txt pin under a "# builds <scope> alone" comment:
+// the comment line, then the pin's name.
+var scopeLine = regexp.MustCompile(`(?m)^(# builds ([A-Za-z0-9][A-Za-z0-9._-]*) alone\b[^\n]*\n)([A-Za-z0-9][A-Za-z0-9._-]*)==\S+$`)
+
+// SetScopeBackends returns pinsTxt with each pin for scope's build alone,
+// under a "# builds <scope> alone" comment, that names a package project,
+// scope's pyproject.toml, asks for with == in its [build-system] requires
+// set to that version: so an update of scope moves the backends its own
+// build asks for in the same pull request. Anything else in pinsTxt is
+// left as it is, and backendsMeet then checks what is left.
+func SetScopeBackends(pinsTxt []byte, scope string, project []byte) []byte {
 	reqs, ok := array(project, buildRequires)
 	if !ok {
 		return pinsTxt
 	}
-	out := pinsTxt
+	exact := map[string]string{}
 	for _, q := range quoted.FindAllSubmatch(reqs, -1) {
 		name, spec, marker, err := ParseRequiresDist(string(q[1]) + string(q[2]))
-		version, exact := strings.CutPrefix(spec, "==")
-		if err != nil || marker != "" || !exact || strings.ContainsAny(version, ",*") {
-			continue
+		version, isExact := strings.CutPrefix(spec, "==")
+		if err == nil && marker == "" && isExact && !strings.ContainsAny(version, ",*") {
+			exact[Normalize(name)] = version
 		}
-		line := regexp.MustCompile(`(?m)^(# builds ` + regexp.QuoteMeta(PlaywrightScope) + ` alone\b[^\n]*\n)([A-Za-z0-9][A-Za-z0-9._-]*)==\S+$`)
-		out = line.ReplaceAllFunc(out, func(m []byte) []byte {
-			sub := line.FindSubmatch(m)
-			if Normalize(string(sub[2])) != Normalize(name) {
-				return m
-			}
-			return []byte(string(sub[1]) + string(sub[2]) + "==" + version)
-		})
 	}
-	return out
+	return scopeLine.ReplaceAllFunc(pinsTxt, func(m []byte) []byte {
+		sub := scopeLine.FindSubmatch(m)
+		version, ok := exact[Normalize(string(sub[3]))]
+		if !ok || Normalize(string(sub[2])) != scope {
+			return m
+		}
+		return []byte(string(sub[1]) + string(sub[3]) + "==" + version)
+	})
 }
 
 // playwrightProjectFile fetches playwright-python's pyproject.toml at the
@@ -299,15 +301,16 @@ func playwrightProjectFile(ctx context.Context, src Sources, cf []byte) (project
 	return project, where, err
 }
 
-// backendsMeet checks Playwright's build venv, build.lock's pins with the
-// pins for Playwright's build alone laid over them, holds each package
-// project, playwright-python's pyproject.toml, from where, asks for in its
-// [build-system] requires on any of envs, at a version that meets it. A
-// pyproject.toml with no such array is an error.
-func backendsMeet(project []byte, where string, pins []Pin, envs []MarkerEnv) error {
+// backendsMeet checks the build venv of scope, build.lock's pins with the
+// pins for scope's build alone laid over them, holds each package project,
+// scope's pyproject.toml, from where, asks for in its [build-system]
+// requires on any of envs, at a version that meets it, as the build's
+// --check-build-dependencies will. A pyproject.toml with no such array is
+// an error.
+func backendsMeet(project []byte, where string, pins []Pin, scope string, envs []MarkerEnv) error {
 	reqs, ok := array(project, buildRequires)
 	if !ok {
-		return fmt.Errorf("%s holds no [build-system] requires = [...] array this tool reads, so nothing says what Playwright's build needs", where)
+		return fmt.Errorf("%s holds no [build-system] requires = [...] array this tool reads, so nothing says what %s's build needs", where, scope)
 	}
 	venv := map[string]Pin{}
 	for _, p := range pins {
@@ -316,7 +319,7 @@ func backendsMeet(project []byte, where string, pins []Pin, envs []MarkerEnv) er
 		}
 	}
 	for _, p := range pins {
-		if p.Scope == PlaywrightScope {
+		if p.Scope == scope {
 			venv[Normalize(p.Name)] = p
 		}
 	}
@@ -336,18 +339,18 @@ func backendsMeet(project []byte, where string, pins []Pin, envs []MarkerEnv) er
 		if !takes {
 			continue
 		}
-		fix := fmt.Sprintf("pin %s%s in pins.txt under # %s%s alone", name, spec, KindBuild, PlaywrightScope)
+		fix := fmt.Sprintf("pin %s%s in pins.txt under # %s%s alone", name, spec, KindBuild, scope)
 		p, ok := venv[Normalize(name)]
 		if !ok {
-			errs = append(errs, fmt.Errorf("playwright-python's build asks for %s%s, which its build venv leaves out: %s", name, spec, fix))
+			errs = append(errs, fmt.Errorf("%s's build asks for %s%s, which its build venv leaves out: %s", scope, name, spec, fix))
 			continue
 		}
 		if spec == "" {
 			continue
 		}
 		if ok, err = Satisfies(p.Version, spec); err != nil || !ok {
-			errs = append(errs, errors.Join(err, fmt.Errorf("playwright-python's build asks for %s%s, and its build venv holds %s %s (pins.txt line %d): %s",
-				name, spec, p.Name, p.Version, p.Line, fix)))
+			errs = append(errs, errors.Join(err, fmt.Errorf("%s's build asks for %s%s, and its build venv holds %s %s (pins.txt line %d): %s",
+				scope, name, spec, p.Name, p.Version, p.Line, fix)))
 		}
 	}
 	return errors.Join(errs...)

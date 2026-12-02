@@ -279,8 +279,7 @@ func compiledWheels(l *Locked, files []File, python, reason string) (Locked, err
 	for _, arch := range arches {
 		var found []File
 		for _, f := range files {
-			if _, abi, _, ok := wheelTags(f.Name); ok && glibcWheel(f, cp) == arch &&
-				slices.ContainsFunc(abi, func(a string) bool { return a == cp || a == "abi3" || a == "none" }) {
+			if imageWheel(f, cp) == arch {
 				found = append(found, f)
 			}
 		}
@@ -366,13 +365,29 @@ func glibcWheel(f File, cp string) string {
 	return ""
 }
 
+// CompiledBuildToolReason says why a build backend of normalised name may
+// come as PyPI's compiled wheels, and false for every other: a build venv
+// takes a pure wheel or nothing. These are build tools that only run while
+// the image builds, as the compilers do, and never reach the image, and
+// that PyPI ships with no pure wheel: maturin and ninja, run as programs;
+// and librt and ast-serialize, which mypy, compiling chardet, loads.
+func CompiledBuildToolReason(name string) (string, bool) {
+	switch name {
+	case "maturin", "ninja":
+		return "a build tool run as a program while the image builds, which never ships", true
+	case "librt", "ast-serialize":
+		return "a library mypy loads while it compiles chardet, which never ships", true
+	default:
+		return "", false
+	}
+}
+
 // ChooseBuildFiles picks the files of p's release a build stage installs:
-// its pure wheel when it has one, and else every Linux glibc wheel of the
-// image's python, major.minor, for each architecture the image builds
-// for, so the lock lets pip take
-// whichever it prefers there. A build backend never ships, so a binary
-// wheel of one, such as maturin's, which has no pure wheel, is a build
-// tool, as the compilers are.
+// its pure wheel when it has one, and else, for a build tool
+// CompiledBuildToolReason names alone, every Linux glibc wheel of the
+// image's python, major.minor, and its ABI, for each architecture the
+// image builds for, so the lock lets pip take whichever it prefers there.
+// Any other build backend with no pure wheel is refused.
 func ChooseBuildFiles(ctx context.Context, c *PyPI, p Pinned, python string) (Locked, error) {
 	files, requires, err := c.files(ctx, p.Name, p.Version)
 	if err != nil {
@@ -387,6 +402,10 @@ func ChooseBuildFiles(ctx context.Context, c *PyPI, p Pinned, python string) (Lo
 		l.Files = []File{files[i]}
 		return l, nil
 	}
+	if _, ok := CompiledBuildToolReason(Normalize(p.Name)); !ok {
+		return Locked{}, fmt.Errorf("%s %s has no pure wheel on PyPI, and is no build tool whose compiled wheels a build venv may take: "+
+			"pin a release with a pure wheel, or name it in CompiledBuildToolReason, if it only runs while the image builds", p.Name, p.Version)
+	}
 	cp, err := cpythonTag(python)
 	if err != nil {
 		return Locked{}, err
@@ -394,7 +413,7 @@ func ChooseBuildFiles(ctx context.Context, c *PyPI, p Pinned, python string) (Lo
 	for _, arch := range arches {
 		var found []File
 		for _, f := range files {
-			if glibcWheel(f, cp) == arch {
+			if imageWheel(f, cp) == arch {
 				found = append(found, f)
 			}
 		}
@@ -404,4 +423,32 @@ func ChooseBuildFiles(ctx context.Context, c *PyPI, p Pinned, python string) (Lo
 		l.Files = append(l.Files, found...)
 	}
 	return l, nil
+}
+
+// imageWheel is glibcWheel for a wheel of cp's own ABI, the stable ABI or
+// none, and "" for any other: never a free-threaded one, such as cp315t.
+func imageWheel(f File, cp string) string {
+	_, abi, _, ok := wheelTags(f.Name)
+	if !ok || !slices.ContainsFunc(abi, func(a string) bool { return a == cp || a == "abi3" || a == "none" }) {
+		return ""
+	}
+	return glibcWheel(f, cp)
+}
+
+// CheckCompiledWheels refuses any compiled wheel in locked, the runtime
+// lock, but those of the package CompiledWheelReason names: the image
+// runs every other package from its pure wheel or from its source
+// release, built in the image.
+func CheckCompiledWheels(locked []Locked) error {
+	var errs []error
+	for i := range locked {
+		l := &locked[i]
+		_, named := CompiledWheelReason(Normalize(l.Name))
+		for _, f := range l.Files {
+			if platformWheel(f) && (!named || !l.CompiledWheels) {
+				errs = append(errs, fmt.Errorf("the lock takes %s's compiled wheel %s, and only a package CompiledWheelReason names may come compiled from PyPI", l.Name, f.Name))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

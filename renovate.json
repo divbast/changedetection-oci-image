@@ -125,28 +125,19 @@
       "matchDepTypes": ["build"]
     },
     {
-      "description": "jq 1.13.0's source release asks for cython==3.2.3, exactly, to build, so its build takes that Cython alone, from python/build-jq.lock, over build.lock's. Move this with the jq release that asks for another.",
+      "description": "Each pin for one package's build alone is written by go run ./cmd/divbast-pins, at the version that package's own pyproject.toml asks for with == in its [build-system]: jq's and litellm's from the source release requirements.lock takes, Playwright's from the playwright-python tag the Containerfile builds. It writes them in that package's own pull request, whose post-upgrade run it is, and fails, naming the line to add, on a backend it asks for that pins.txt has no pin for, so Renovate proposes none of these on its own.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["pypi"],
-      "matchDepTypes": ["jq"],
-      "matchPackageNames": ["cython"],
-      "allowedVersions": "==3.2.3"
+      "matchDepTypes": ["jq", "litellm", "playwright"],
+      "enabled": false
     },
     {
-      "description": "litellm 1.111.1's source release asks for maturin==1.15.0, exactly, to build, so its build takes that maturin alone, from python/build-litellm.lock, over build.lock's. Move this with the litellm release that asks for another.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["pypi"],
-      "matchDepTypes": ["litellm"],
-      "matchPackageNames": ["maturin"],
-      "allowedVersions": "==1.15.0"
-    },
-    {
-      "description": "playwright-python's pyproject.toml, at the commit the Containerfile builds, asks for exactly these build backends, so its build takes them alone, from python/build-playwright.lock, over build.lock's. Renovate proposes none of them on its own: go run ./cmd/divbast-pins sets each to the version that pyproject.toml asks, in the playwright-python pull request, whose fileFilters take python/**, and fails, naming it, on one it asks for that pins.txt has no line for. pyelftools, which auditwheel asks for with a lower bound alone, moves on its own.",
+      "description": "pyelftools, which auditwheel asks for with a lower bound alone, and no pyproject.toml pins, is the one pin for a build alone that Renovate moves itself.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["pypi"],
       "matchDepTypes": ["playwright"],
-      "matchPackageNames": ["setuptools", "setuptools-scm", "wheel", "auditwheel"],
-      "enabled": false
+      "matchPackageNames": ["pyelftools"],
+      "enabled": true
     },
     {
       "description": "The packages the toolchain stage installs move together, in one pull request, and merge once every check passes.",

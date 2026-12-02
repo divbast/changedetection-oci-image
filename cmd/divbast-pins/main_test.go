@@ -4,7 +4,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -90,6 +92,65 @@ pywin32; platform_system == "Windows"
 	optionsPath = "/owner/other/" + commit + "/requirements.txt"
 )
 
+// sdistOf is a source release's .tar.gz holding pyproject.toml, with the
+// [build-system] requires given, under its top directory, top.
+func sdistOf(top string, requires ...string) []byte {
+	project := "[build-system]\nrequires = [\"" + strings.Join(requires, "\", \"") + "\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	tw := tar.NewWriter(gz)
+	for name, data := range map[string]string{top + "/pyproject.toml": project, top + "/tests/pyproject.toml": "[build-system]\nrequires = []\n"} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data))}); err != nil {
+			panic(err)
+		}
+		if _, err := tw.Write([]byte(data)); err != nil {
+			panic(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		panic(err)
+	}
+	if err := gz.Close(); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
+// sdists are the source releases the test's PyPI serves the bytes of: the
+// ones a build alone is pinned for, whose [build-system] the tool reads.
+var sdists = map[string][]byte{
+	"ujson-6.0.0.tar.gz":         sdistOf("ujson-6.0.0", "setuptools==80.9.0"),
+	"cryptography-50.0.2.tar.gz": sdistOf("cryptography-50.0.2", "maturin==1.14.1", "cffi>=2.0"),
+}
+
+// digest is the sha256 the test's PyPI gives the file of that name: of
+// its bytes when it serves them, and else of its name.
+func digest(name string) string {
+	data, ok := sdists[name]
+	if !ok {
+		data = []byte(name)
+	}
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// filesTo sends each request for https://files.example/<name>, where the
+// test's PyPI says its files are, to srv's /files/<name>.
+type filesTo struct {
+	srv  *httptest.Server
+	next http.RoundTripper
+}
+
+func (f filesTo) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "files.example" {
+		r = r.Clone(r.Context())
+		u := *r.URL
+		u.Scheme, u.Host, u.Path = "https", strings.TrimPrefix(f.srv.URL, "https://"), "/files"+u.Path
+		r.URL, r.Host = &u, u.Host
+	}
+	return f.next.RoundTrip(r)
+}
+
 // servers stands in for GitHub and PyPI, on one server that speaks TLS,
 // with each release in yanked yanked on PyPI, for broken metadata. It
 // returns the sources and the server's URL.
@@ -102,11 +163,10 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 			if strings.HasSuffix(f, ".tar.gz") {
 				kind = "sdist"
 			}
-			h := sha256.Sum256([]byte(f))
 			pulled := slices.ContainsFunc(yanked, func(r string) bool { return strings.HasPrefix(f, r+"-") })
 			out = append(out, map[string]any{
 				"filename": f, "packagetype": kind, "url": "https://files.example/" + f,
-				"digests": map[string]string{"sha256": hex.EncodeToString(h[:])},
+				"digests": map[string]string{"sha256": digest(f)},
 				"yanked":  pulled, "yanked_reason": map[bool]any{true: "broken metadata", false: nil}[pulled],
 			})
 		}
@@ -138,6 +198,8 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 		"/pypi/outer/1.0/json":       release("outer-1.0-py3-none-any.whl"),
 		"/pypi/inner/1.0/json":       release("inner-1.0-py3-none-any.whl"),
 		"/pypi/deep/2.0/json":        release("deep-2.0-py3-none-any.whl"),
+		"/pypi/maturin/1.14.1/json":  release("maturin-1.14.1-py3-none-any.whl"),
+		"/pypi/cffi/2.1.1/json":      release("cffi-2.1.1-py3-none-any.whl"),
 	}
 	integrity := sha512.Sum512([]byte(driverTarball))
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +217,8 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 			_, _ = w.Write([]byte(requirements))
 		case r.URL.Path == optionsPath:
 			_, _ = w.Write([]byte(optionsRequirements))
+		case sdists[strings.TrimPrefix(r.URL.Path, "/files/")] != nil:
+			_, _ = w.Write(sdists[strings.TrimPrefix(r.URL.Path, "/files/")])
 		case pypi[r.URL.Path] != nil:
 			_ = json.NewEncoder(w).Encode(map[string]any{"urls": pypi[r.URL.Path], "info": map[string]any{"requires_dist": requires[r.URL.Path]}})
 		default:
@@ -162,7 +226,8 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: srv.Client()}, Client: srv.Client(), GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
+	client := &http.Client{Transport: filesTo{srv: srv, next: srv.Client().Transport}}
+	return pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: client}, Client: client, GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
 }
 
 // repo writes a repository holding the Containerfile, pins.txt, and
@@ -225,8 +290,7 @@ func checkLocks(t *testing.T, dir string) {
 		"six-1.17.0-py2.py3-none-any.whl", "ujson-6.0.0.tar.gz", "cryptography-50.0.2.tar.gz",
 		"opencv-python-headless-4.13.0.92.tar.gz", "setuptools-82.0.1-py3-none-any.whl",
 	} {
-		h := sha256.Sum256([]byte(f))
-		if want := hex.EncodeToString(h[:]) + " https://files.example/" + f + "\n"; !strings.Contains(files, want) {
+		if want := digest(f) + " https://files.example/" + f + "\n"; !strings.Contains(files, want) {
 			t.Errorf("files.txt =\n%s\nwant it to hold %q", files, want)
 		}
 	}
@@ -656,5 +720,58 @@ func TestPlaywrightBackendsFollow(t *testing.T) {
 	}
 	if lock := read(t, dir, "python/build-playwright.lock"); !strings.Contains(lock, "setuptools==82.0.1 \\\n") {
 		t.Errorf("build-playwright.lock =\n%s\nwant setuptools 82.0.1", lock)
+	}
+}
+
+// TestScopedBackendsFollow is a package built alone whose source release
+// asks for a backend with ==: generate sets pins.txt's pin for that build
+// to it, and -check reports the move; a backend the release asks for that
+// its venv has nothing for is refused, naming the line to add.
+func TestScopedBackendsFollow(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	old := pinsTxt + "\n# builds cryptography alone, which asks for this maturin exactly\nmaturin==1.0\n" +
+		"\n# builds cryptography alone, for its own build\ncffi==2.1.1\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.PyPI.Delays = nil
+	code, out, errs := runIn(t, src, dir, "-check")
+	if code != 1 || !strings.Contains(out, "+maturin==1.14.1") || !strings.Contains(out, "--- python/pins.txt") {
+		t.Errorf("-check = %d,\n%s\n%s\nwant 1, and pins.txt moving cryptography's maturin to 1.14.1", code, out, errs)
+	}
+
+	// cffi>=2.0 has no pin in cryptography's venv
+	missing := pinsTxt + "\n# builds cryptography alone, which asks for this maturin exactly\nmaturin==1.14.1\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(missing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "cffi>=2.0") || !strings.Contains(errs, "# builds cryptography alone") {
+		t.Errorf("-check with no cffi for cryptography's build = %d, %q; want 1, naming cffi and the comment to pin it under", code, errs)
+	}
+}
+
+// TestBuildNotesNameSourceBuilds refuses a build.lock pin whose comment
+// says it builds a package the lock takes a wheel of, or does not hold:
+// a pin left behind when the package it built stopped being built.
+func TestBuildNotesNameSourceBuilds(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	for _, tt := range []struct{ name, note, want string }{
+		{"wheel", "builds six and ujson from source", "six"},
+		{"absent", "builds cryptography, gone and ujson from source, for its tests", "gone"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := repo(t, requirements)
+			text := strings.Replace(pinsTxt, "# builds cryptography and ujson from source", "# "+tt.note, 1)
+			if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "builds no "+tt.want+" from source") {
+				t.Errorf("-check with %q = %d, %q; want 1, naming %s", tt.note, code, errs, tt.want)
+			}
+		})
 	}
 }

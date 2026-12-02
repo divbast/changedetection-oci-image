@@ -138,7 +138,12 @@ func TestChooseBuildFiles(t *testing.T) {
 			sdist("maturin-1.14.1.tar.gz"),
 		},
 		"musl-only/1.0": {wheel("musl_only-1.0-py3-none-musllinux_1_1_x86_64.whl")},
-		"pulled/2.0":    {func() file { f := wheel("pulled-2.0-py3-none-any.whl"); f.Yanked = true; return f }()},
+		// A compiled build tool no list names, though it has every wheel
+		"patchelf/0.17.2": {
+			wheel("patchelf-0.17.2-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
+			wheel("patchelf-0.17.2-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"),
+		},
+		"pulled/2.0": {func() file { f := wheel("pulled-2.0-py3-none-any.whl"); f.Yanked = true; return f }()},
 	})
 	c := &PyPI{Base: srv.URL, Client: srv.Client()}
 	got, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "setuptools", Version: "82.0.1"}, "3.15")
@@ -157,6 +162,10 @@ func TestChooseBuildFiles(t *testing.T) {
 	slices.Sort(names)
 	if err != nil || !slices.Equal(names, want) {
 		t.Errorf("ChooseBuildFiles(maturin) = %q, %v; want %q", names, err, want)
+	}
+	if _, err = ChooseBuildFiles(t.Context(), c, Pinned{Name: "patchelf", Version: "0.17.2"}, "3.15"); err == nil ||
+		!strings.Contains(err.Error(), "patchelf 0.17.2") || !strings.Contains(err.Error(), "compiled") {
+		t.Errorf("ChooseBuildFiles(patchelf) = %v, want an error naming it as a compiled wheel no list allows", err)
 	}
 	if _, err = ChooseBuildFiles(t.Context(), c, Pinned{Name: "musl-only", Version: "1.0"}, "3.15"); err == nil || !strings.Contains(err.Error(), "musl-only") {
 		t.Errorf("ChooseBuildFiles(musl-only) = %v, want an error naming it", err)
@@ -204,13 +213,15 @@ func TestGetRetries(t *testing.T) {
 func TestChooseBuildFilesFollowsPython(t *testing.T) {
 	t.Parallel()
 	srv := fakePyPI(t, map[string][]file{
-		"backend/1.0": {
-			wheel("backend-1.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
-			wheel("backend-1.0-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"),
-			wheel("backend-1.0-cp316-cp316-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
-			wheel("backend-1.0-cp316-cp316-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"),
-			wheel("backend-1.0-cp312-abi3-manylinux_2_28_x86_64.whl"),
-			wheel("backend-1.0-cp317-abi3-manylinux_2_28_aarch64.whl"),
+		"librt/1.0": {
+			wheel("librt-1.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
+			wheel("librt-1.0-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"),
+			wheel("librt-1.0-cp316-cp316-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
+			wheel("librt-1.0-cp316-cp316-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"),
+			wheel("librt-1.0-cp312-abi3-manylinux_2_28_x86_64.whl"),
+			wheel("librt-1.0-cp317-abi3-manylinux_2_28_aarch64.whl"),
+			// Free-threaded: never the image's Python
+			wheel("librt-1.0-cp315-cp315t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
 		},
 	})
 	c := &PyPI{Base: srv.URL, Client: srv.Client()}
@@ -219,41 +230,41 @@ func TestChooseBuildFilesFollowsPython(t *testing.T) {
 		want   []string
 	}{
 		{"3.15", []string{
-			"backend-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
-			"backend-1.0-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-			"backend-1.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+			"librt-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
+			"librt-1.0-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+			"librt-1.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
 		}},
 		{"3.16", []string{
-			"backend-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
-			"backend-1.0-cp316-cp316-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
-			"backend-1.0-cp316-cp316-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+			"librt-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
+			"librt-1.0-cp316-cp316-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+			"librt-1.0-cp316-cp316-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
 		}},
 		{"3.17", []string{
-			"backend-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
-			"backend-1.0-cp317-abi3-manylinux_2_28_aarch64.whl",
+			"librt-1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
+			"librt-1.0-cp317-abi3-manylinux_2_28_aarch64.whl",
 		}},
 	} {
 		t.Run(tt.python, func(t *testing.T) {
 			t.Parallel()
-			got, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "backend", Version: "1.0"}, tt.python)
+			got, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "librt", Version: "1.0"}, tt.python)
 			names := make([]string, 0, len(got.Files))
 			for _, f := range got.Files {
 				names = append(names, f.Name)
 			}
 			slices.Sort(names)
 			if err != nil || !slices.Equal(names, tt.want) {
-				t.Errorf("ChooseBuildFiles(backend, %s) = %q, %v; want %q", tt.python, names, err, tt.want)
+				t.Errorf("ChooseBuildFiles(librt, %s) = %q, %v; want %q", tt.python, names, err, tt.want)
 			}
 		})
 	}
 	// Python 3.14 has no wheel for aarch64: the cp317 abi3 wheel needs a
 	// newer Python
-	if _, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "backend", Version: "1.0"}, "3.14"); err == nil || !strings.Contains(err.Error(), "aarch64") {
-		t.Errorf("ChooseBuildFiles(backend, 3.14) = %v, want an error naming aarch64", err)
+	if _, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "librt", Version: "1.0"}, "3.14"); err == nil || !strings.Contains(err.Error(), "aarch64") {
+		t.Errorf("ChooseBuildFiles(librt, 3.14) = %v, want an error naming aarch64", err)
 	}
 	for _, python := range []string{"2.7", "3", "3.x", "3.15.2"} {
-		if _, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "backend", Version: "1.0"}, python); err == nil || !strings.Contains(err.Error(), "not 3.<minor>") {
-			t.Errorf("ChooseBuildFiles(backend, %q) = %v, want an error naming the Python", python, err)
+		if _, err := ChooseBuildFiles(t.Context(), c, Pinned{Name: "librt", Version: "1.0"}, python); err == nil || !strings.Contains(err.Error(), "not 3.<minor>") {
+			t.Errorf("ChooseBuildFiles(librt, %q) = %v, want an error naming the Python", python, err)
 		}
 	}
 }
@@ -309,5 +320,28 @@ func TestChooseFilesCompiledWheels(t *testing.T) {
 	other, err := ChooseFiles(t.Context(), c, Pinned{Name: "rustlib", Version: "0.14.0"})
 	if err != nil || len(other.Files) != 1 || other.Files[0].Name != "rustlib-0.14.0.tar.gz" || !other.FromSource || other.CompiledWheels {
 		t.Errorf("ChooseFiles(rustlib) = %+v, %v; want its source release alone", other, err)
+	}
+}
+
+// TestCheckCompiledWheels refuses any compiled wheel in the runtime lock
+// but the one package named for it: the image runs every other package
+// from its pure wheel or from its source release, built here.
+func TestCheckCompiledWheels(t *testing.T) {
+	t.Parallel()
+	ok := []Locked{
+		{Name: "six", Version: "1.17.0", Files: []File{{Name: "six-1.17.0-py2.py3-none-any.whl", Wheel: true}}},
+		{Name: "ujson", Version: "6.0.0", FromSource: true, Files: []File{{Name: "ujson-6.0.0.tar.gz"}}},
+		{Name: "tiktoken", Version: "0.14.0", CompiledWheels: true, Files: []File{{Name: "tiktoken-0.14.0-cp315-cp315-manylinux_2_28_x86_64.whl", Wheel: true}}},
+	}
+	if err := CheckCompiledWheels(ok); err != nil {
+		t.Errorf("CheckCompiledWheels() = %v; want nil", err)
+	}
+	for _, bad := range []Locked{
+		{Name: "ujson", Version: "6.0.0", Files: []File{{Name: "ujson-6.0.0-cp315-cp315-manylinux_2_17_x86_64.whl", Wheel: true}}},
+		{Name: "rustlib", Version: "1.0", CompiledWheels: true, Files: []File{{Name: "rustlib-1.0-cp315-cp315-manylinux_2_28_x86_64.whl", Wheel: true}}},
+	} {
+		if err := CheckCompiledWheels(append(slices.Clone(ok), bad)); err == nil || !strings.Contains(err.Error(), bad.Name) {
+			t.Errorf("CheckCompiledWheels(%s) = %v; want an error naming it", bad.Name, err)
+		}
 	}
 }

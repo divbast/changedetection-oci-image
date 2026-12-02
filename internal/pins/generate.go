@@ -93,7 +93,9 @@ const fetchers = 8
 //     so Renovate proposes no version of it the build would refuse;
 //   - pins.txt, with each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
-//     version, as SetPlaywrightBackends writes it;
+//     version, as SetScopeBackends writes it, and each pin for another
+//     package's build alone at the version that package's locked source
+//     release asks for with == in its [build-system];
 //   - the Containerfile, with the Playwright driver's version and
 //     checksum Beside writes, after its checks of what upstream's
 //     Dockerfile installs beside its requirements;
@@ -129,12 +131,7 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	if err != nil {
 		return nil, nil, err
 	}
-	project, _, err := playwrightProjectFile(ctx, src, cf)
-	if err != nil {
-		return nil, nil, err
-	}
-	pinsTxt := SetPlaywrightBackends(pinsIn, project)
-	pins, err := ParsePins(bytes.NewReader(pinsTxt))
+	pins, err := ParsePins(bytes.NewReader(pinsIn))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -183,6 +180,34 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	if err != nil {
 		return nil, nil, err
 	}
+	if wheelsErr := CheckCompiledWheels(locked); wheelsErr != nil {
+		return nil, nil, wheelsErr
+	}
+	// Each build alone takes the backends its own pyproject.toml pins with
+	// ==: Playwright's from its tag, each other package's from its locked
+	// source release. pins.txt's pins for those builds are set to them, and
+	// read again; the runtime pins are left as they are.
+	projects, err := scopeProjects(ctx, src, &pypi, cf, pins, locked)
+	if err != nil {
+		return nil, nil, err
+	}
+	pinsTxt := pinsIn
+	for scope, p := range projects {
+		pinsTxt = SetScopeBackends(pinsTxt, scope, p.text)
+	}
+	if pins, err = ParsePins(bytes.NewReader(pinsTxt)); err != nil {
+		return nil, nil, err
+	}
+	var meetErrs []error
+	for scope, p := range projects {
+		if scope != PlaywrightScope {
+			meetErrs = append(meetErrs, backendsMeet(p.text, p.where, pins, scope, DistEnvs(args.PythonFullVersion)))
+		}
+	}
+	meetErrs = append(meetErrs, CheckBuildNotes(pins, locked))
+	if meetErr := errors.Join(meetErrs...); meetErr != nil {
+		return nil, nil, meetErr
+	}
 	chooseBuild := func(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 		return ChooseBuildFiles(ctx, c, p, args.PythonVersion)
 	}
@@ -192,10 +217,6 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	}
 	scoped := map[string][]Locked{}
 	for scope, pinned := range Scoped(pins) {
-		if scope != PlaywrightScope && !slices.ContainsFunc(locked, func(l Locked) bool { return l.FromSource && Normalize(l.Name) == scope }) {
-			return nil, nil, fmt.Errorf("pins.txt pins build backends for %s's build alone, and the lock builds no %s from source: "+
-				"say %q only of a package it builds from source, or of %s", scope, scope, KindBuild+"<package> alone", PlaywrightScope)
-		}
 		if scoped[scope], err = choose(ctx, &pypi, pinned, chooseBuild); err != nil {
 			return nil, nil, err
 		}
@@ -405,6 +426,76 @@ func strays(root *os.Root, scoped map[string][]Locked) error {
 		if _, ok := scoped[m[1]]; !ok {
 			errs = append(errs, fmt.Errorf("python/%s is for %s's build alone, and pins.txt pins nothing for it: "+
 				"delete it, and its .license, or pin its backends under # %s%s alone", e.Name(), m[1], KindBuild, m[1]))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// project is a pyproject.toml's text, and where it is from.
+type project struct {
+	text  []byte
+	where string
+}
+
+// scopeProjects returns, by scope, the pyproject.toml of each package
+// pins.txt pins backends for the build of alone, and of Playwright,
+// always: Playwright's from playwright-python's tag, each other's from
+// the source release the lock takes of it, checked against its sha256. A
+// scope the lock builds no source release of is an error.
+func scopeProjects(ctx context.Context, src Sources, c *PyPI, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
+	text, where, err := playwrightProjectFile(ctx, src, cf)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]project{PlaywrightScope: {text, where}}
+	for scope := range Scoped(pins) {
+		if scope == PlaywrightScope {
+			continue
+		}
+		i := slices.IndexFunc(locked, func(l Locked) bool { return l.FromSource && Normalize(l.Name) == scope })
+		if i < 0 {
+			return nil, fmt.Errorf("pins.txt pins build backends for %s's build alone, and the lock builds no %s from source: "+
+				"say %q only of a package it builds from source, or of %s", scope, scope, KindBuild+"<package> alone", PlaywrightScope)
+		}
+		if text, where, err = SdistProject(ctx, c, locked[i].Files[0]); err != nil {
+			return nil, err
+		}
+		out[scope] = project{text, where}
+	}
+	return out, nil
+}
+
+// buildNote is a build.lock pin's comment: the packages it builds, before
+// "from source".
+var buildNote = regexp.MustCompile(`^builds (.+?) from source\b`)
+
+// noteNames splits the packages a build.lock pin's comment names.
+var noteNames = regexp.MustCompile(`,\s*|\s+and\s+`)
+
+// CheckBuildNotes refuses a build.lock pin whose comment names a package
+// the lock builds no source release of: a pin left behind when the build
+// that needed it went, which every shared build venv would still install.
+func CheckBuildNotes(pins []Pin, locked []Locked) error {
+	built := map[string]bool{}
+	for i := range locked {
+		if locked[i].FromSource {
+			built[Normalize(locked[i].Name)] = true
+		}
+	}
+	var errs []error
+	for _, p := range pins {
+		if p.Kind != KindBuild || p.Scope != "" {
+			continue
+		}
+		m := buildNote.FindStringSubmatch(p.Note)
+		if m == nil {
+			continue
+		}
+		for _, name := range noteNames.Split(m[1], -1) {
+			if name = strings.TrimSpace(name); name != "" && !built[Normalize(name)] {
+				errs = append(errs, fmt.Errorf("pins.txt line %d says %s builds %s from source, and the lock builds no %s from source: "+
+					"name only the packages it builds, or drop the pin if nothing needs it", p.Line, p.Name, name, name))
+			}
 		}
 	}
 	return errors.Join(errs...)
