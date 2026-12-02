@@ -489,3 +489,48 @@ zope-event==6.2
 
 # needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
 zope-interface==8.7
+
+# builds aiohttp, charset-normalizer, frozenlist, multidict, propcache and yarl from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+setuptools==84.2.1
+
+# builds aiohttp from source
+pkgconfig==1.6.0
+
+# builds frozenlist, propcache and yarl from source, for their own build backend
+expandvars==1.1.2
+
+# builds chardet, charset-normalizer, frozenlist, propcache and yarl from source; charset-normalizer takes Cython below 3.4
+cython==3.3.2
+
+# builds chardet from source
+hatchling==1.33.0
+
+# builds chardet from source, for its version
+hatch-vcs==0.5.0
+
+# builds chardet from source, compiling it with mypyc
+hatch-mypyc==0.16.0
+
+# builds chardet from source, for hatch-mypyc
+mypy==2.4.1
+
+# builds chardet from source, for mypy
+ast-serialize==0.13.1
+
+# builds chardet from source, for mypy
+librt==0.17.0
+
+# builds chardet from source, for hatchling, hatch-mypyc and mypy
+pathspec==1.1.1
+
+# builds chardet from source, for hatchling
+tomlkit==0.15.3
+
+# builds chardet from source, for hatchling
+trove-classifiers==2026.9.21.13
+
+# builds chardet from source, for hatch-vcs
+setuptools-scm==10.3.4
+
+# builds chardet from source, for hatch-vcs and setuptools-scm
+vcs-versioning==2.6.0

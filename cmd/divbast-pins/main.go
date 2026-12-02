@@ -24,15 +24,18 @@
 //
 // Every requirements file is read for each architecture the image builds
 // for, and must ask the same of both. A requirement with an extra, as
-// requests[socks], needs what the extra asks for in the lock, since pip
-// check reads no extra.
+// requests[socks], needs what the extra asks for in the lock, and so does
+// an extra one of those asks of another package, since pip check reads no
+// extra.
 //
 // It fetches that requirements.txt, when requirements.in names one, each
 // package's release from PyPI, changedetection.io's Dockerfile and
-// playwright-python's setup.py at their commits, and playwright-core's
-// release from the npm registry. It checks PLAYWRIGHT_VERSION, and
-// pins.txt's opencv-python-headless, are in the ranges upstream's
-// Dockerfile installs beside its requirements, and writes:
+// playwright-python's setup.py and pyproject.toml at their commits, and
+// playwright-core's release from the npm registry. It checks
+// PLAYWRIGHT_VERSION is set, and it and pins.txt's opencv-python-headless
+// are in the ranges upstream's Dockerfile installs beside its
+// requirements, and that the lock's releases meet what playwright-python's
+// pyproject.toml requires, and writes:
 //   - the Containerfile's PLAYWRIGHT_DRIVER_VERSION, the driver_version
 //     setup.py bundles, and PLAYWRIGHT_CORE_SHA512, the sha512, in hex,
 //     npm gives for that playwright-core release, which the build checks
@@ -40,7 +43,9 @@
 //   - python/requirements.lock: every package the image installs, for
 //     Linux and that Python, at the requirements' own pin or else
 //     pins.txt's, with the sha256 of its pure wheel or, for one with C or
-//     Rust code, of its source release, which the build compiles;
+//     Rust code, of its source release, which the build compiles; a
+//     package that ships compiled wheels beside a pure one is one with C
+//     code;
 //   - python/build.lock: the build backends pins.txt names, with the
 //     sha256 of each wheel a build stage may install;
 //   - python/files.txt: every file of both locks, by its sha256 and URL,

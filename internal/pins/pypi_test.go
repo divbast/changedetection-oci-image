@@ -63,7 +63,8 @@ func TestChooseFiles(t *testing.T) {
 	srv := fakePyPI(t, map[string][]file{
 		"idna/3.20":  {sdist("idna-3.20.tar.gz"), wheel("idna-3.20-py3-none-any.whl")},
 		"six/1.17.0": {sdist("six-1.17.0.tar.gz"), wheel("six-1.17.0-py2.py3-none-any.whl")},
-		// A compiled wheel for every platform, and a pure one: the pure one
+		// A compiled wheel for every platform, and a pure one: the source
+		// release, since the pure wheel is the build without its C code
 		"charset-normalizer/3.5.2": {
 			wheel("charset_normalizer-3.5.2-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"),
 			wheel("charset_normalizer-3.5.2-py3-none-any.whl"), sdist("charset_normalizer-3.5.2.tar.gz"),
@@ -74,7 +75,11 @@ func TestChooseFiles(t *testing.T) {
 			sdist("ujson-6.0.0.tar.gz"),
 		},
 		"windows-only/1.0": {wheel("windows_only-1.0-cp315-cp315-win_amd64.whl")},
-		"pulled/1.0":       {func() file { f := sdist("pulled-1.0.tar.gz"); f.Yanked, f.Reason = true, "broken metadata"; return f }()},
+		"wheel-only/1.0":   {wheel("wheel_only-1.0-py2-none-any.whl")},
+		"speedups-no-sdist/1.0": {
+			wheel("speedups_no_sdist-1.0-py3-none-any.whl"), wheel("speedups_no_sdist-1.0-cp315-cp315-manylinux_2_17_x86_64.whl"),
+		},
+		"pulled/1.0": {func() file { f := sdist("pulled-1.0.tar.gz"); f.Yanked, f.Reason = true, "broken metadata"; return f }()},
 	})
 	c := &PyPI{Base: srv.URL, Client: srv.Client()}
 	for _, tt := range []struct {
@@ -88,9 +93,11 @@ func TestChooseFiles(t *testing.T) {
 	}{
 		{name: "idna", version: "3.20", want: "idna-3.20-py3-none-any.whl"},
 		{name: "six", version: "1.17.0", want: "six-1.17.0-py2.py3-none-any.whl"},
-		{name: "charset_normalizer", version: "3.5.2", want: "charset_normalizer-3.5.2-py3-none-any.whl"},
+		{name: "charset_normalizer", version: "3.5.2", want: "charset_normalizer-3.5.2.tar.gz", fromSource: true},
+		{name: "speedups-no-sdist", version: "1.0", wantErr: "no source release"},
 		{name: "ujson", version: "6.0.0", want: "ujson-6.0.0.tar.gz", fromSource: true},
-		{name: "windows-only", version: "1.0", wantErr: "neither a pure wheel nor a source release"},
+		{name: "windows-only", version: "1.0", wantErr: "no source release"},
+		{name: "wheel-only", version: "1.0", wantErr: "neither a pure wheel nor a source release"},
 		// A yanked release pins.txt names is refused; one upstream pins with
 		// == is kept, as pip keeps it, saying why it was yanked
 		{name: "pulled", version: "1.0", wantErr: "yanked"},

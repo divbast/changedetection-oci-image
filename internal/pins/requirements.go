@@ -120,7 +120,7 @@ func cutExtras(rest string) (extras, after string, ok bool) {
 // pins it, as some name a package for older Pythons, is the pin. A
 // per-line --only-binary is dropped, and the requirement's Dropped says
 // so, and extras are read into its Extras. Any other option, an include,
-// a URL, or one package pinned twice is an error.
+// a URL, ===, or one package pinned twice is an error.
 func ParseRequirements(r io.Reader, env MarkerEnv) ([]Requirement, error) {
 	var reqs []Requirement
 	at := map[string]int{}
@@ -157,6 +157,9 @@ func ParseRequirements(r io.Reader, env MarkerEnv) ([]Requirement, error) {
 		extras, rest, ok := cutExtras(rest)
 		if name == "" || !ok {
 			return nil, fmt.Errorf("line %d: %q is no package name with a version this tool reads", n, line)
+		}
+		if strings.Contains(rest, "===") {
+			return nil, fmt.Errorf("line %d: %q asks with ===, PEP 440's arbitrary equality, which compares text and not versions: this tool does not read it", n, line)
 		}
 		req := Requirement{Name: name, Specifier: rest, Line: n, Dropped: dropped, Extras: extras}
 		key := Normalize(name)

@@ -163,14 +163,18 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 		return nil, nil, err
 	}
 	envs := DistEnvs(args.PythonFullVersion)
-	if extrasErr := CheckExtras(reqs, locked, envs); extrasErr != nil {
+	extras, err := Extras(reqs, locked, envs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if extrasErr := CheckExtras(extras, locked, envs); extrasErr != nil {
 		return nil, nil, extrasErr
 	}
 	bounds, groups, err := Bounds(pins, reqs, locked, backends, envs)
 	if err != nil {
 		return nil, nil, err
 	}
-	cfOut, err := Beside(ctx, src, cf, pins)
+	cfOut, err := Beside(ctx, src, cf, pins, locked, envs)
 	if err != nil {
 		return nil, nil, err
 	}

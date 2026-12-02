@@ -90,8 +90,11 @@ var clause = regexp.MustCompile(`^(~=|==|!=|>=|<=|>|<)\s*([^\s,]+)$`)
 
 // Satisfies reports whether version meets spec, a comma-separated list of
 // comparisons, each ~=, ==, !=, >=, <=, > or <, with a .* wildcard after
-// == or != alone, as PEP 440 reads them. Any other operator is an error,
-// since the tool does not read it.
+// == or != alone, as PEP 440 reads them. Its exclusive comparisons apply
+// too: >V takes no post-release of V, and <V no pre-release or dev
+// release of V, unless V is one itself, so 1.3.0.post0 does not meet
+// >1.3.0, nor 2.0rc1 <2.0. Any other operator, === among them, is an
+// error, since the tool does not read it.
 func Satisfies(version, spec string) (bool, error) {
 	for c := range strings.SplitSeq(spec, ",") {
 		c = strings.TrimSpace(c)
@@ -124,8 +127,16 @@ func satisfiesClause(version, op, want string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if op != "~=" {
-		return map[string]bool{"==": order == 0, "!=": order != 0, ">=": order >= 0, "<=": order <= 0, ">": order > 0, "<": order < 0}[op], nil
+	switch op {
+	case ">", "<":
+		if order == 0 || (op == ">") != (order > 0) {
+			return false, nil
+		}
+		sibling, sibErr := exclusiveSibling(version, want, op)
+		return !sibling && sibErr == nil, sibErr
+	case "~=":
+	default:
+		return map[string]bool{"==": order == 0, "!=": order != 0, ">=": order >= 0, "<=": order <= 0}[op], nil
 	}
 	// ~=X.Y.Z is >=X.Y.Z and ==X.Y.*
 	epoch, release, err := releaseOf(want)
@@ -143,6 +154,29 @@ func satisfiesClause(version, op, want string) (bool, error) {
 		prefix = append(prefix, strconv.Itoa(n))
 	}
 	return prefixMatch(version, strconv.Itoa(epoch)+"!"+strings.Join(prefix, "."))
+}
+
+// exclusiveSibling reports whether version is one PEP 440's exclusive
+// comparison op against want leaves out though it orders past want: for >,
+// a post-release of want's release when want is no post-release; for <, a
+// pre- or dev release of want's release when want is neither, as
+// packaging compares the two by their release alone.
+func exclusiveSibling(version, want, op string) (bool, error) {
+	v, err := parseVersion(version)
+	if err != nil {
+		return false, err
+	}
+	w, err := parseVersion(want)
+	if err != nil {
+		return false, err
+	}
+	if v.epoch != w.epoch || !slices.Equal(v.release, w.release) {
+		return false, nil
+	}
+	if op == ">" {
+		return v.post >= 0 && w.post < 0, nil
+	}
+	return v.phase < 3 && w.phase == 3, nil
 }
 
 // releaseOf reads the epoch and release parts of v, as written, with no

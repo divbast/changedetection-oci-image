@@ -68,6 +68,7 @@ func TestParseRequirementsRefuses(t *testing.T) {
 		{"two-pins", "six==1.17.0\nsix==1.16.0\n", "six"},
 		{"bad-marker", "six==1.17.0; os_name == 'posix'\n", "os_name"},
 		{"no-name", "==1.0\n", "==1.0"},
+		{"arbitrary-equality", "six===1.17.0\n", "==="},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -215,6 +216,26 @@ func TestVersionOrder(t *testing.T) {
 		{"2.0.0rc1", "==2.0.*", true},
 		{"2.10", "==2.1.*", false},
 		{"1.0.post1", "==1.*", true},
+	} {
+		got, err := Satisfies(tt.version, tt.spec)
+		if err != nil || got != tt.want {
+			t.Errorf("Satisfies(%s, %q) = %t, %v; want %t", tt.version, tt.spec, got, err, tt.want)
+		}
+	}
+	// PEP 440's exclusive comparisons: >V takes no post-release of V, and
+	// <V no pre-release of V, unless V is one itself
+	for _, tt := range []struct {
+		version, spec string
+		want          bool
+	}{
+		{"1.3.0.post0", ">1.3.0", false},
+		{"1.3.0.post1", ">1.3.0.post0", true},
+		{"1.3.1", ">1.3.0", true},
+		{"2.0rc1", "<2.0", false},
+		{"2.0rc1", "<2.0rc2", true},
+		{"2.0.dev1", "<2.0", false},
+		{"1.9", "<2.0", true},
+		{"1.3.0.post0", ">=1.3.0", true},
 	} {
 		got, err := Satisfies(tt.version, tt.spec)
 		if err != nil || got != tt.want {

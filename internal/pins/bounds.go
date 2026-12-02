@@ -50,8 +50,9 @@ func ParseRequiresDist(entry string) (name, spec, marker string, err error) {
 // package's whose Requires-Dist names it, from locked for a runtime pin
 // and from backends for a build one, since each lock is one environment.
 // A Requires-Dist marker is judged for each of envs, as pip check judges
-// it, and a requirement any of them takes counts; for a package reqs ask
-// for with extras, so does a requirement one of those extras takes. A pin
+// it, and a requirement any of them takes counts; for a package asked for
+// with extras, by reqs or another package, as Extras finds them, so does
+// a requirement one of those extras takes. A pin
 // gets a Bound only
 // when some specifier could refuse a newer version: a lower bound alone
 // never does.
@@ -70,7 +71,11 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []Ma
 	for _, r := range reqs {
 		upstream[Normalize(r.Name)] = r.Specifier
 	}
-	runtime, err := asked(locked, envs, extrasOf(reqs))
+	extras, err := Extras(reqs, locked, envs)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtime, err := asked(locked, envs, extras)
 	if err != nil {
 		return nil, nil, err
 	}

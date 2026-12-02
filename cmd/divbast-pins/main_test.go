@@ -117,6 +117,9 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 	// and asks for more only of an extra
 	requires := map[string][]string{
 		"/pypi/six/1.17.0/json": {`cryptography<51,>=40; python_version >= "3.10"`, `cryptography<50; extra == "old"`},
+		// outer's extra x asks for inner's extra y, which asks for deep
+		"/pypi/outer/1.0/json": {`inner[y]>=1; extra == "x"`},
+		"/pypi/inner/1.0/json": {`deep>=2; extra == "y"`, `other; extra == "z"`},
 		// requests asks for PySocks only of its socks extra
 		"/pypi/requests/2.32.5/json": {`PySocks!=1.5.7,>=1.5.6; extra == "socks"`, `chardet<6,>=3.0.2; extra == "use-chardet-on-py3"`},
 	}
@@ -131,6 +134,9 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 			"opencv-python-headless-4.13.0.92.tar.gz"),
 		"/pypi/requests/2.32.5/json": release("requests-2.32.5-py3-none-any.whl"),
 		"/pypi/pysocks/1.7.1/json":   release("PySocks-1.7.1-py3-none-any.whl"),
+		"/pypi/outer/1.0/json":       release("outer-1.0-py3-none-any.whl"),
+		"/pypi/inner/1.0/json":       release("inner-1.0-py3-none-any.whl"),
+		"/pypi/deep/2.0/json":        release("deep-2.0-py3-none-any.whl"),
 	}
 	integrity := sha512.Sum512([]byte(driverTarball))
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +146,8 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 				"RUN uv pip install --target=/dependencies \"opencv-python-headless>=4.8.0.76\"\n"))
 		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/setup.py":
 			_, _ = w.Write([]byte("driver_version = \"1.56.1\"\n"))
+		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/pyproject.toml":
+			_, _ = w.Write([]byte("[project]\nname = \"playwright\"\ndependencies = []\n"))
 		case r.URL.Path == "/npm/playwright-core/1.56.1":
 			_ = json.NewEncoder(w).Encode(map[string]any{"dist": map[string]string{"integrity": "sha512-" + base64.StdEncoding.EncodeToString(integrity[:])}})
 		case r.URL.Path == upstreamPath:
@@ -495,6 +503,29 @@ func TestExtrasNamed(t *testing.T) {
 	}
 	if bounds := read(t, dir, "python/renovate-bounds.json"); !strings.Contains(bounds, `"description": "PySocks: requests 2.32.5 requires !=1.5.7,>=1.5.6."`) {
 		t.Errorf("renovate-bounds.json =\n%s\nwant PySocks bounded by requests[socks]", bounds)
+	}
+}
+
+// TestNestedExtras follows an extra into the extras it asks of another
+// package: outer[x] asks for inner[y], which asks for deep, so a lock
+// without deep is refused, naming it and inner[y].
+func TestNestedExtras(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements+"outer[x]==1.0\n")
+	withInner := pinsTxt + "\n# needed by outer[x]\ninner==1.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(withInner), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runIn(t, src, dir)
+	if code != 1 || !strings.Contains(errs, "inner[y]") || !strings.Contains(errs, "deep") || strings.Contains(errs, "other") {
+		t.Errorf("generate without deep = %d, stderr %q; want 1, naming inner[y] and deep, and nothing of an extra no one asks for", code, errs)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(withInner+"\n# needed by inner[y]\ndeep==2.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs = runIn(t, src, dir); code != 0 {
+		t.Errorf("generate with deep = %d; stderr: %s", code, errs)
 	}
 }
 

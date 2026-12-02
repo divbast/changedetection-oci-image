@@ -30,6 +30,7 @@ const (
 const (
 	upstreamDockerfile = "/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/Dockerfile"
 	playwrightSetup    = "/microsoft/playwright-python/${PLAYWRIGHT_COMMIT}/setup.py"
+	playwrightProject  = "/microsoft/playwright-python/${PLAYWRIGHT_COMMIT}/pyproject.toml"
 )
 
 // The npm package that is Playwright's driver, which the build puts in
@@ -85,13 +86,17 @@ func DriverVersion(setup []byte) (string, error) {
 //     meet the range the Dockerfile asks of playwright;
 //   - pins.txt must pin opencv-python-headless, within the range the
 //     Dockerfile asks of it;
+//   - the lock must hold each package playwright-python's pyproject.toml
+//     at PLAYWRIGHT_COMMIT requires, at a release that meets it: the image
+//     builds Playwright outside the lock, so nothing else holds its
+//     requirements to the lock's releases before the build;
 //   - PLAYWRIGHT_DRIVER_VERSION is set to the driver_version of
 //     playwright-python's setup.py at PLAYWRIGHT_COMMIT, and
 //     PLAYWRIGHT_CORE_SHA512 to the sha512, in hex, npm's dist.integrity
 //     gives for that playwright-core release.
 //
 // Every failed check is an error, all of them joined.
-func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin) ([]byte, error) {
+func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin, locked []Locked, envs []MarkerEnv) ([]byte, error) {
 	dockerfileURL, err := Expand(cf, src.GitHub+upstreamDockerfile)
 	if err != nil {
 		return nil, err
@@ -109,6 +114,15 @@ func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin) ([]byte, er
 	} else {
 		errs = append(errs, within(dockerfile, opencvName, pins[i].Version, fmt.Sprintf("pins.txt line %d", pins[i].Line)))
 	}
+	projectURL, err := Expand(cf, src.GitHub+playwrightProject)
+	if err != nil {
+		return nil, err
+	}
+	project, err := get(ctx, src.Client, projectURL, src.Delays)
+	if err != nil {
+		return nil, err
+	}
+	errs = append(errs, lockedMeets(project, projectURL, locked, envs))
 	if checkErr := errors.Join(errs...); checkErr != nil {
 		return nil, checkErr
 	}
@@ -140,7 +154,7 @@ func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin) ([]byte, er
 // name, naming both when it does not.
 func within(dockerfile []byte, name, version, what string) error {
 	if version == "" {
-		return nil
+		return fmt.Errorf("%s is empty, so nothing says which %s the image builds: set it to a release in the range upstream's Dockerfile asks", what, name)
 	}
 	spec, err := UpstreamRange(dockerfile, name)
 	if err != nil {
@@ -154,6 +168,80 @@ func within(dockerfile []byte, name, version, what string) error {
 		return fmt.Errorf("%s gives %s %s, which upstream's Dockerfile does not install: it asks for %s%s", what, name, version, name, spec)
 	}
 	return nil
+}
+
+// projectDependencies opens pyproject.toml's dependencies array.
+var projectDependencies = regexp.MustCompile(`(?m)^dependencies\s*=\s*\[`)
+
+// dependencies returns the body of project's dependencies array, up to the
+// ] that closes it outside any quoted string, or false when there is none.
+func dependencies(project []byte) ([]byte, bool) {
+	loc := projectDependencies.FindIndex(project)
+	if loc == nil {
+		return nil, false
+	}
+	body := project[loc[1]:]
+	var quote byte
+	for i, c := range body {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ']':
+			return body[:i], true
+		}
+	}
+	return nil, false
+}
+
+// quoted is one quoted string of a TOML array.
+var quoted = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+
+// lockedMeets checks locked holds each package project, playwright-python's
+// pyproject.toml, from where, requires on any of envs, at a release that
+// meets the requirement. A pyproject.toml with no dependencies array is an
+// error, never read as one that requires nothing.
+func lockedMeets(project []byte, where string, locked []Locked, envs []MarkerEnv) error {
+	deps, ok := dependencies(project)
+	if !ok {
+		return fmt.Errorf("%s holds no dependencies = [...] array this tool reads, so nothing says what Playwright requires", where)
+	}
+	have := map[string]Locked{}
+	for _, l := range locked {
+		have[Normalize(l.Name)] = l
+	}
+	var errs []error
+	for _, q := range quoted.FindAllSubmatch(deps, -1) {
+		entry := string(q[1]) + string(q[2])
+		name, spec, marker, err := ParseRequiresDist(entry)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+			continue
+		}
+		takes, err := anyEnv(marker, envs)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s requires %q: %w", where, entry, err))
+			continue
+		}
+		if !takes {
+			continue
+		}
+		l, ok := have[Normalize(name)]
+		if !ok {
+			errs = append(errs, fmt.Errorf("playwright-python requires %s%s, which the lock leaves out: pin it in pins.txt under # %splaywright", name, spec, KindNeeded))
+			continue
+		}
+		if spec == "" {
+			continue
+		}
+		if ok, err = Satisfies(l.Version, spec); err != nil || !ok {
+			errs = append(errs, errors.Join(err, fmt.Errorf("playwright-python requires %s%s, and the lock holds %s %s: pin a release that meets it", name, spec, l.Name, l.Version)))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // npmSHA512 returns the sha512, in hex, of the tarball of name's release

@@ -57,13 +57,13 @@
       }
     },
     {
-      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, in the same PR.",
+      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, in the same PR, and checks the locks' pyee and greenlet still meet what its pyproject.toml requires.",
       "matchDepNames": ["microsoft/playwright-python"],
       "labels": ["playwright"],
       "commitMessagePrefix": "build:",
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["Containerfile"],
+        "fileFilters": ["Containerfile", "python/**"],
         "executionMode": "branch",
         "installTools": { "golang": {} }
       }
@@ -91,6 +91,20 @@
         "executionMode": "branch",
         "installTools": { "golang": {} }
       }
+    },
+    {
+      "description": "charset-normalizer 3.5.3's source release asks for setuptools>=68,<84.3 to build, which python/renovate-bounds.json does not read, since it is in the source release alone. The build installs with --check-build-dependencies, which fails on a setuptools outside it. Move this when a charset-normalizer release raises that limit.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["setuptools"],
+      "allowedVersions": "<84.3"
+    },
+    {
+      "description": "charset-normalizer 3.5.3's build backend asks for Cython>=3.2,<3.4 when it builds its C extension, which python/renovate-bounds.json does not read, since it is in the source release alone. The build installs with --check-build-dependencies, which fails on a Cython outside it. Move this when a charset-normalizer release raises that limit.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchPackageNames": ["cython"],
+      "allowedVersions": "<3.4"
     },
     {
       "description": "The packages the toolchain stage installs move together, in one pull request, and merge once every check passes.",

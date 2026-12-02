@@ -159,6 +159,13 @@ func pure(f File) bool {
 		slices.Contains(abi, "none") && slices.Contains(plat, "any")
 }
 
+// platformWheel reports whether f is a wheel for some platform alone,
+// which holds compiled code: any but the any platform.
+func platformWheel(f File) bool {
+	_, _, plat, ok := wheelTags(f.Name)
+	return ok && f.Wheel && !slices.Contains(plat, "any")
+}
+
 // Locked is a package and the files the lock lets pip fetch for it.
 type Locked struct {
 	Name, Version, Why string
@@ -197,10 +204,13 @@ func refuseYanked(p Pinned, reason string) error {
 }
 
 // ChooseFiles picks the one file of p's release the image installs: its
-// pure wheel when it has one, and else its source release, which the build
-// compiles against the image's own libraries. A release with neither is an
-// error, and so is a yanked one, unless upstream pins it with ==: pip
-// installs a yanked release pinned so, and nothing here may move that pin.
+// pure wheel when that is all its wheels, and else its source release,
+// which the build compiles against the image's own libraries. A release
+// that ships compiled wheels beside a pure one, as aiohttp does, has C
+// code the pure wheel leaves out, so it is built from source too. A
+// release with no file to take is an error, and so is a yanked one,
+// unless upstream pins it with ==: pip installs a yanked release pinned
+// so, and nothing here may move that pin.
 func ChooseFiles(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 	files, requires, err := c.files(ctx, p.Name, p.Version)
 	if err != nil {
@@ -213,7 +223,8 @@ func ChooseFiles(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 		}
 		l.Yanked, l.YankedReason = true, reason
 	}
-	if i := slices.IndexFunc(files, pure); i >= 0 {
+	compiled := slices.ContainsFunc(files, platformWheel)
+	if i := slices.IndexFunc(files, pure); i >= 0 && !compiled {
 		l.Files = []File{files[i]}
 		return l, nil
 	}
@@ -224,6 +235,9 @@ func ChooseFiles(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
 	if i := slices.IndexFunc(files, func(f File) bool { return !f.Wheel }); i >= 0 {
 		l.Files, l.FromSource = []File{files[i]}, true
 		return l, nil
+	}
+	if compiled {
+		return Locked{}, fmt.Errorf("%s %s ships compiled wheels, so it has C code to build, and no source release on PyPI to build it from", p.Name, p.Version)
 	}
 	return Locked{}, fmt.Errorf("%s %s has neither a pure wheel nor a source release on PyPI", p.Name, p.Version)
 }
