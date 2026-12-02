@@ -3,8 +3,9 @@
 
 // Package build tests the scripts the Containerfile runs inside its build
 // stages: check-locales.sh, against fixture Dockerfiles and a stub locale
-// that answers as glibc's does. It sees every way the script can fail
-// fail.
+// that answers as glibc's does, and check-licences.py, against fixture
+// trees laid out as the libcheck stage's, with the host's python3. It
+// sees every way each script can fail fail.
 package build
 
 import (

@@ -38,6 +38,18 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:f1e7def2527bba32057
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
 ARG NODE_IMAGE=dhi.io/node:24.22.3-debian13@sha256:873f89d5345578fe721ce9329924aea5e76028930eb18fa9cd59d036468fc693
+# The licences of everything the image ships beyond the runtime: this
+# repository's, changedetection.io's, Go's, which PID 1 is built with,
+# each Python package's and the crates their SBOMs list, the npm packages
+# Playwright's driver bundles, every licence the copyright file of each
+# DHI package added names, Node's, and poppler's and its libraries'. The
+# libcheck stage's check-licences.py reads them from the tree the image
+# takes, by build/licences.json for what declares no SPDX expression, and
+# fails the build, naming the expression to set here, unless this is
+# exactly them. Which file carries which licence is in each package's
+# dist-info, in /usr/share/doc/<package>/copyright, and in
+# /usr/local/share/doc/poppler.
+ARG LICENSES="BSD-2-Clause AND 0BSD AND Apache-2.0 AND Artistic-2.0 AND BlueOak-1.0.0 AND BSD-3-Clause AND BSL-1.0 AND bzip2-1.0.6 AND CC-BY-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND CNRI-Python AND FSFULLR AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-sell-variant AND ICU AND ISC AND LGPL-2.1-or-later AND Libpng AND LicenseRef-BSD-BY-LC-NE AND LicenseRef-BSD-like-with-advertising-clause AND LicenseRef-g10-permissive AND LicenseRef-OCB-1 AND LicenseRef-Public-Domain AND MIT AND MIT-0 AND MIT-CMU AND MPL-2.0 AND NAIST-2003 AND NTP AND PSF-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND W3C AND X11 AND Zlib AND ZPL-2.1 AND ((Apache-2.0 WITH LLVM-exception) OR Apache-2.0 OR CC0-1.0) AND ((Apache-2.0 WITH LLVM-exception) OR Apache-2.0 OR MIT) AND (0BSD OR Apache-2.0 OR MIT) AND (Apache-2.0 OR BSD-1-Clause OR MIT) AND (Apache-2.0 OR BSD-2-Clause OR MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (Apache-2.0 OR BSD-3-Clause OR Libpng) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 OR BSL-1.0 OR MIT) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 OR CC0-1.0 OR MIT OR Unlicense) AND (Apache-2.0 OR CC0-1.0 OR MIT-0) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC) AND (Apache-2.0 OR LGPL-2.1-or-later OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause OR CC0-1.0) AND (BSD-2-Clause OR LGPL-3.0-or-later) AND (BSD-3-Clause OR EPL-2.0) AND (BSD-3-Clause OR GPL-1.0-or-later) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause OR LGPL-2.1-or-later) AND (GPL-2.0-only OR GPL-3.0-only) AND (GPL-2.0-or-later OR LicenseRef-BSD-like-with-advertising-clause) AND (GPL-2.0-or-later WITH Autoconf-exception-2.0) AND (GPL-3.0-or-later WITH Autoconf-exception-3.0) AND (MIT OR Unlicense)"
 
 FROM ${RUNTIME_IMAGE} AS runtime
 
@@ -513,11 +525,13 @@ EOF
 # the chroot, the loader cannot read where pdftohtml is to resolve its
 # RUNPATH, $ORIGIN/../lib/poppler, when the kernel starts it. The image
 # takes the packages and the locales from this stage, so none ships unless
-# the check passed.
+# the check passed. Last, check-licences.py, by the toolchain's Python,
+# holds LICENSES to what the tree declares, as the comment above it says.
 FROM runtimelibs AS libcheck
 ARG PLAYWRIGHT_VERSION
 ARG PLAYWRIGHT_DRIVER_VERSION
 ARG NODE_IMAGE
+ARG LICENSES
 COPY --from=locales /out/ /out/
 COPY --from=runtime / /check/
 COPY --from=app /app /check/app
@@ -525,6 +539,8 @@ COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
 COPY python/requirements.lock build/check-imports.py /check/tmp/
+COPY build/check-licences.py build/licences.json /tmp/licences/
+COPY --from=sbom /out/sbom.cdx.json /tmp/licences/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN --network=none while read -r f; do \
         if [[ -e "/check/${f}" || -L "/check/${f}" ]]; then \
@@ -568,7 +584,11 @@ RUN --network=none while read -r f; do \
     chroot /check "${interp}" /usr/local/bin/pdftohtml -v >/tmp/pdftohtml 2>&1 || true; \
     cat /tmp/pdftohtml; \
     grep -q '^pdftohtml version ' /tmp/pdftohtml; \
-    rm -rf /check /tmp/elf /tmp/list /tmp/missing /tmp/pdftohtml
+    sites=(/check/app/venv/lib/python3*/site-packages); \
+    python3 -I /tmp/licences/check-licences.py --table /tmp/licences/licences.json --site "${sites[0]}" \
+        --notices "${sites[0]}/playwright/driver/package/ThirdPartyNotices.txt" \
+        --added /out/var/lib/dpkg/status.d --root /check --sbom /tmp/licences/sbom.cdx.json --expect "${LICENSES}"; \
+    rm -rf /check /tmp/elf /tmp/list /tmp/missing /tmp/pdftohtml /tmp/licences
 
 # The image's own command: PID 1 around changedetection.io's Python, and
 # the HEALTHCHECK's probe. Static, on the standard library alone.
@@ -589,6 +609,7 @@ RUN CGO_ENABLED=0 GOFLAGS=-mod=readonly GOTOOLCHAIN=local \
 FROM runtime
 ARG CHANGEDETECTION_VERSION
 ARG TOOLCHAIN_IMAGE
+ARG LICENSES
 
 # Root-owned, and never written: the app writes to /datastore and /tmp
 # alone. The runtime's extra packages, Node and the locales come from the
@@ -620,21 +641,14 @@ ENV LC_ALL=en_US.UTF-8 \
     TMPDIR=/tmp \
     DISABLE_VERSION_CHECK=true
 
-# The licences label names this repository's licence and
-# changedetection.io's alone, for now: the full expression of everything
-# the image ships, generated from the shipped packages and held to them by
-# a check, as SABnzbd's and Calibre's labels are, is still to be done.
-# Until then each file carries its own: each Python package's in its
-# dist-info, Node's and each DHI package's in
-# /usr/share/doc/<package>/copyright, and poppler's and its libraries' in
-# /usr/local/share/doc/poppler. The SBOM label is what ci's scan reads.
-# The plugin recipe builds in the -dev image named here, whose Python is
-# the runtime's.
+# The licences label is LICENSES, above, which libcheck held to what the
+# image ships. The SBOM label is what ci's scan reads. The plugin recipe
+# builds in the -dev image named here, whose Python is the runtime's.
 LABEL org.opencontainers.image.source="https://github.com/divbast/changedetection-oci-image" \
     org.opencontainers.image.url="https://github.com/divbast/changedetection-oci-image" \
     org.opencontainers.image.title="changedetection.io" \
     org.opencontainers.image.version="${CHANGEDETECTION_VERSION}" \
-    org.opencontainers.image.licenses="BSD-2-Clause AND Apache-2.0" \
+    org.opencontainers.image.licenses="${LICENSES}" \
     io.github.divbast.scan.sboms="/usr/local/share/divbast/sbom.cdx.json" \
     io.github.divbast.plugins.python-dev="${TOOLCHAIN_IMAGE}"
 
