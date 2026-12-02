@@ -536,18 +536,23 @@ exits 0. Every change changedetection.io makes is saved as it is made,
 so a stop loses nothing it had finished. An idle container stopped in
 under 1.3 seconds.
 
-changedetection.io waits for a page it is still fetching without the
-browser. A site that never answers holds a check for 45 seconds for each
-of up to seven tries, and so would hold the stop for minutes. So if
-changedetection.io has not ended 8 seconds after the SIGTERM, the image
-stops it and every process under it by force, and exits 137, with this
+Most stops end like that. One case does not. When you stop the
+container while changedetection.io is still fetching a page without the
+browser, it waits for that fetch to finish before it stops. A site that
+never answers keeps a fetch waiting 45 seconds, and changedetection.io
+tries up to seven times, so that one stop could take about six minutes.
+The image does not wait that long. If changedetection.io has not ended
+8 seconds after the SIGTERM, the image stops it, and every process
+under it, by force, and exits with code 137 instead of 0, with this
 line:
 
     divbast-changedetection: changedetection.io did not stop within 8s
 
-That check ends unfinished. Docker and
-Podman wait 10 seconds before they kill a container, so their defaults
-are enough.
+Exit code 137 here only means that the stop was forced. Nothing you
+saved is lost; only the check that was waiting ends unfinished, and it
+is made again at the watch's next check. Docker and Podman wait 10 seconds
+before they kill a container, so their defaults leave the image time to
+stop it itself.
 
 ## Differences from changedetection.io's own image
 
@@ -737,8 +742,11 @@ value stops merging from the next run:
 
     gh variable set CHANGEDETECTION_AUTOMERGE --body disabled
 
-A new major of divbast/ci and a raise of `go.mod`'s `go` line wait for
-approval on the Dependency Dashboard first.
+Three kinds wait for someone to approve them on the Dependency Dashboard
+first: a new major of divbast/ci, a raise of `go.mod`'s `go` line, and a
+new major of Docker Hardened Images' Node, on which Playwright's driver
+runs. A new Node minor or patch, or a new build of the same Node, merges
+like any other update.
 
 ### Renovate times
 

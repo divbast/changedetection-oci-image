@@ -78,7 +78,8 @@ this project's one record of LLM involvement.
   Upstream's shutdown waits for the fetch's thread, and a fetch of a site
   that never answers takes `DEFAULT_SETTINGS_REQUESTS_TIMEOUT` (45 s) for
   each of upstream's retries: measured 5 min 42 s with the app alone. PID
-  1 then kills it at 8 s and exits 137. What the app saved stays saved
+  1 then kills it at 8 s and exits 137, by decision: 8 s is final, and
+  the README explains the 137. What the app saved stays saved
 - **Every operator line is the approved text.** PID 1's lines are
   `divbast-changedetection: <what happened>: <what to do>`, on stderr; the
   probe's are `<check>: <reason>`. `cmd/divbast-changedetection`'s tests
@@ -119,7 +120,9 @@ the same machine.
   `.github/workflows/renovate.yml`, which calls divbast/ci's
   `renovate.yml`. It merges its own pull requests once every check passes
   while the repository variable `CHANGEDETECTION_AUTOMERGE` is `enabled`;
-  any other value stops merging from the next run
+  any other value stops merging from the next run. A major of
+  `dhi.io/node` waits for approval on the Dependency Dashboard, by
+  `renovate.json`'s own rule, as the template's Node layer's does
 - **A merge never publishes.** `build.yml`'s daily run is the publishing
   slot. For now its publish job keeps `rehearse: true`, which sends
   everything to a registry inside the job; it is removed when the image is
