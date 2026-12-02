@@ -46,10 +46,19 @@
 //     Rust code, of its source release, which the build compiles; a
 //     package that ships compiled wheels beside a pure one is one with C
 //     code;
-//   - python/build.lock: the build backends pins.txt names, with the
-//     sha256 of each wheel a build stage may install;
-//   - python/files.txt: every file of both locks, by its sha256 and URL,
-//     which the build fetches and checks before pip reads anything;
+//   - python/build.lock: the build backends pins.txt names for the venv
+//     every source build shares, with the sha256 of each wheel a build
+//     stage may install;
+//   - python/build-<package>.lock: for each package pins.txt pins
+//     backends for the build of alone (# builds <package> alone), as jq
+//     asks for one Cython exactly, those backends, which that build's
+//     venv takes over build.lock's;
+//   - python/pins.txt's pins for Playwright's build alone, each set to
+//     the version playwright-python's pyproject.toml asks for with == in
+//     its [build-system] requires, which the tool also checks Playwright's
+//     build venv meets;
+//   - python/files.txt: every file of the locks, once, by its sha256 and
+//     URL, which the build fetches and checks before pip reads anything;
 //   - python/renovate-bounds.json: a Renovate preset, which the app's
 //     renovate.json extends, with a rule for each pin of pins.txt that
 //     upstream or a package of either lock bounds from above, as pip check

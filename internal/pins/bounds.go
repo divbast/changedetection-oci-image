@@ -23,7 +23,11 @@ const BoundsPath = "python/renovate-bounds.json"
 // specifier set, and Sources, who asks for what.
 type Bound struct {
 	Name, Allowed string
-	Sources       []string
+	// DepType is the pin's Pin.DepType, which the rule matches, so a
+	// package pinned for the runtime and for a build is bounded in each
+	// by what each environment asks.
+	DepType string
+	Sources []string
 }
 
 // requiresDist is a Requires-Dist entry: a name, extras in brackets, then
@@ -48,7 +52,9 @@ func ParseRequiresDist(entry string) (name, spec, marker string, err error) {
 
 // Bounds gives each pin of pins every specifier asked of it: upstream's, from reqs, for a runtime pin; and each other
 // package's whose Requires-Dist names it, from locked for a runtime pin
-// and from backends for a build one, since each lock is one environment.
+// and from backends for a build.lock one, and from scoped's backends of
+// its package laid over backends for a pin of one package's build alone,
+// since each is one environment.
 // A Requires-Dist marker is judged for each of envs, as pip check judges
 // it, and a requirement any of them takes counts; for a package asked for
 // with extras, by reqs or another package, as Extras finds them, so does
@@ -66,7 +72,7 @@ func ParseRequiresDist(entry string) (name, spec, marker string, err error) {
 // which Renovate would refuse for the whole repository, is an error
 // naming the package that asks. Bounds come in the order of their
 // normalised names, and Groups in the order of their askers'.
-func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []MarkerEnv) ([]Bound, []Group, error) {
+func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, scoped map[string][]Locked, envs []MarkerEnv) ([]Bound, []Group, error) {
 	upstream := map[string]string{}
 	for _, r := range reqs {
 		upstream[Normalize(r.Name)] = r.Specifier
@@ -83,6 +89,12 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []Ma
 	if err != nil {
 		return nil, nil, err
 	}
+	by := map[string]map[string][]ask{DepRuntime: runtime, DepBuild: built}
+	for scope, l := range scoped {
+		if by[scope], err = asked(Overlay(backends, l), envs, nil); err != nil {
+			return nil, nil, err
+		}
+	}
 	// Each pin's own sources and specifiers, and the pins that ask
 	// another for their own version
 	type own struct {
@@ -93,22 +105,22 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []Ma
 	}
 	var owns []own
 	byKey := map[string]int{}
+	pinKey := func(depType, name string) string { return depType + "/" + Normalize(name) }
 	for _, p := range pins {
-		byKey[Normalize(p.Name)] = len(owns)
+		byKey[pinKey(p.DepType(), p.Name)] = len(owns)
 		owns = append(owns, own{pin: p, pairs: map[int]ask{}})
 	}
 	for i := range owns {
 		o := &owns[i]
 		key := Normalize(o.pin.Name)
-		by := runtime
-		if o.pin.Kind == KindBuild {
-			by = built
-		} else if s := upstream[key]; s != "" {
-			o.sources = append(o.sources, "upstream asks for "+s)
-			o.specs = append(o.specs, sourced{source: o.sources[len(o.sources)-1], spec: s})
+		if o.pin.Kind != KindBuild {
+			if s := upstream[key]; s != "" {
+				o.sources = append(o.sources, "upstream asks for "+s)
+				o.specs = append(o.specs, sourced{source: o.sources[len(o.sources)-1], spec: s})
+			}
 		}
-		for _, a := range by[key] {
-			if j, ok := byKey[Normalize(a.name)]; ok && (owns[j].pin.Kind == KindBuild) == (o.pin.Kind == KindBuild) && ownVersion(a) {
+		for _, a := range by[o.pin.DepType()][key] {
+			if _, ok := byKey[pinKey(o.pin.DepType(), a.name)]; ok && ownVersion(a) {
 				o.pairs[len(o.sources)] = a
 				o.sources = append(o.sources, "")
 				continue
@@ -133,13 +145,14 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []Ma
 				continue
 			}
 			// The asker's own specifiers, never what its own pairs bring
-			asker := owns[byKey[Normalize(a.name)]]
+			asker := owns[byKey[pinKey(o.pin.DepType(), a.name)]]
 			sources = append(sources, fmt.Sprintf("%s requires %s, its own version, so it moves with %s, within %s's bounds",
 				a.who(), a.spec, asker.pin.Name, asker.pin.Name))
 			specs = append(specs, asker.specs...)
-			groups = append(groups, Group{Asker: asker.pin.Name, Version: a.version, Asked: o.pin.Name})
+			groups = append(groups, Group{Asker: asker.pin.Name, Version: a.version, Asked: o.pin.Name, DepType: o.pin.DepType()})
 		}
 		b, ok, err := bound(o.pin.Name, sources, specs)
+		b.DepType = o.pin.DepType()
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -148,14 +161,28 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, envs []Ma
 			out = append(out, b)
 		}
 	}
-	slices.SortFunc(out, func(a, b Bound) int { return cmp.Compare(Normalize(a.Name), Normalize(b.Name)) })
-	slices.SortFunc(groups, func(a, b Group) int { return cmp.Compare(Normalize(a.Asker), Normalize(b.Asker)) })
+	slices.SortFunc(out, func(a, b Bound) int {
+		return cmp.Or(cmp.Compare(Normalize(a.Name), Normalize(b.Name)), cmp.Compare(a.DepType, b.DepType))
+	})
+	slices.SortFunc(groups, func(a, b Group) int {
+		return cmp.Or(cmp.Compare(Normalize(a.Asker), Normalize(b.Asker)), cmp.Compare(a.DepType, b.DepType))
+	})
 	return out, groups, errors.Join(errs...)
 }
 
 // Group is two pins that move together: Asker, at Version, asks for
-// Asked at that same version, with ==.
-type Group struct{ Asker, Version, Asked string }
+// Asked at that same version, with ==, both pinned for DepType's
+// environment.
+type Group struct{ Asker, Version, Asked, DepType string }
+
+// Overlay is the packages of a venv that takes base, then over it top:
+// base's, but those top pins another version of, and top's.
+func Overlay(base, top []Locked) []Locked {
+	out := slices.DeleteFunc(slices.Clone(base), func(b Locked) bool {
+		return slices.ContainsFunc(top, func(t Locked) bool { return Normalize(t.Name) == Normalize(b.Name) })
+	})
+	return append(out, top...)
+}
 
 // ask is one package's specifier for another.
 type ask struct{ name, version, spec string }
@@ -283,9 +310,10 @@ const boundsDescription = "Generated by go run ./cmd/divbast-pins: each pin of p
 	"Do not edit it: change the pins, then run go run ./cmd/divbast-pins again."
 
 // WriteBounds writes bounds and groups as a Renovate preset: one package
-// rule for each bound, matching the pin by its name as pins.txt writes it,
-// in the order given, then one for each group, which puts its two pins in
-// one pull request; as two-space JSON with a newline at its end. The same
+// rule for each bound, matching the pin by its name as pins.txt writes it
+// and by the depType Renovate's managers give its line, in the order
+// given, then one for each group, which puts its two pins in one pull
+// request; as two-space JSON with a newline at its end. The same
 // bounds and groups always give the same bytes.
 func WriteBounds(w io.Writer, bounds []Bound, groups []Group) error {
 	type rule struct {
@@ -293,6 +321,7 @@ func WriteBounds(w io.Writer, bounds []Bound, groups []Group) error {
 		MatchManagers     []string `json:"matchManagers"`
 		MatchDatasources  []string `json:"matchDatasources"`
 		MatchPackageNames []string `json:"matchPackageNames"`
+		MatchDepTypes     []string `json:"matchDepTypes"`
 		AllowedVersions   string   `json:"allowedVersions,omitempty"`
 		GroupName         string   `json:"groupName,omitempty"`
 	}
@@ -301,21 +330,24 @@ func WriteBounds(w io.Writer, bounds []Bound, groups []Group) error {
 		Description  string `json:"description"`
 		PackageRules []rule `json:"packageRules"`
 	}{Schema: "https://docs.renovatebot.com/renovate-schema.json", Description: boundsDescription, PackageRules: []rule{}}
-	pypi := func(description string, names ...string) rule {
+	pypi := func(description, depType string, names ...string) rule {
 		return rule{
 			Description: description, MatchManagers: []string{"custom.regex"}, MatchDatasources: []string{"pypi"},
-			MatchPackageNames: names,
+			MatchPackageNames: names, MatchDepTypes: []string{depType},
 		}
 	}
 	for _, b := range bounds {
-		r := pypi(b.Name+": "+strings.Join(b.Sources, "; ")+".", b.Name)
+		r := pypi(b.Name+": "+strings.Join(b.Sources, "; ")+".", b.DepType, b.Name)
 		r.AllowedVersions = b.Allowed
 		preset.PackageRules = append(preset.PackageRules, r)
 	}
 	for _, g := range groups {
 		r := pypi(fmt.Sprintf("%s %s requires %s at its own version, so the two move together, in one pull request.", g.Asker, g.Version, g.Asked),
-			g.Asker, g.Asked)
+			g.DepType, g.Asker, g.Asked)
 		r.GroupName = g.Asker + " and " + g.Asked
+		if g.DepType != DepRuntime {
+			r.GroupName += " (" + g.DepType + ")"
+		}
 		preset.PackageRules = append(preset.PackageRules, r)
 	}
 	enc := json.NewEncoder(w)

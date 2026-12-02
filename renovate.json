@@ -29,9 +29,25 @@
     },
     {
       "customType": "regex",
-      "description": "Each package==version line of python/pins.txt, from PyPI: what the app's requirements leave unpinned, what a pinned package needs that they leave out, and the build backends the source builds need. go run ./cmd/divbast-pins regenerates the locks from them in the same PR. Renovate's own Python managers stay off python/, by the app preset.",
+      "description": "Each runtime pin of python/pins.txt, from PyPI: what the app's requirements leave unpinned, and what a pinned package needs that they leave out, found by the comment above each. Its depType, runtime, keeps the bounds for the image's packages off a build backend of the same name. go run ./cmd/divbast-pins regenerates the locks from them in the same PR. Renovate's own Python managers stay off python/, by the app preset.",
       "managerFilePatterns": ["/^python/pins\\.txt$/"],
-      "matchStrings": ["(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
+      "matchStrings": ["# upstream leaves it unpinned[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)", "# needed by [^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
+      "depTypeTemplate": "runtime",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Each pin of python/pins.txt for build.lock, the venv every source build shares, from PyPI: its comment says builds ... from source, which the tool requires of these and refuses of a pin for one package's build alone, so no line is read by two managers. Its depType is build.",
+      "managerFilePatterns": ["/^python/pins\\.txt$/"],
+      "matchStrings": ["# builds [^\\n]* from source[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
+      "depTypeTemplate": "build",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Each pin of python/pins.txt for one package's build alone, from PyPI, which go run ./cmd/divbast-pins writes into python/build-<package>.lock: its comment says builds <package> alone, and its depType is that package, which the rules below match.",
+      "managerFilePatterns": ["/^python/pins\\.txt$/"],
+      "matchStrings": ["# builds (?<depType>[A-Za-z0-9][A-Za-z0-9._-]*) alone[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
       "datasourceTemplate": "pypi"
     },
     {
@@ -57,7 +73,7 @@
       }
     },
     {
-      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, in the same PR, and checks the locks' pyee and greenlet still meet what its pyproject.toml requires.",
+      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, and the build backends its pyproject.toml pins into pins.txt and python/build-playwright.lock, in the same PR, and checks the locks' pyee and greenlet still meet what its pyproject.toml requires.",
       "matchDepNames": ["microsoft/playwright-python"],
       "labels": ["playwright"],
       "commitMessagePrefix": "build:",
@@ -93,18 +109,44 @@
       }
     },
     {
-      "description": "charset-normalizer 3.5.3's source release asks for setuptools>=68,<84.3 to build, which python/renovate-bounds.json does not read, since it is in the source release alone. The build installs with --check-build-dependencies, which fails on a setuptools outside it. Move this when a charset-normalizer release raises that limit.",
+      "description": "charset-normalizer 3.5.3's source release asks for setuptools>=68,<84.3 to build, which python/renovate-bounds.json does not read, since it is in the source release alone. The build installs with --check-build-dependencies, which fails on a setuptools outside it. Move this when a charset-normalizer release raises that limit. It holds build.lock's setuptools alone: Playwright's build has its own, below.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["pypi"],
       "matchPackageNames": ["setuptools"],
-      "allowedVersions": "<84.3"
+      "allowedVersions": "<84.3",
+      "matchDepTypes": ["build"]
     },
     {
-      "description": "charset-normalizer 3.5.3's build backend asks for Cython>=3.2,<3.4 when it builds its C extension, which python/renovate-bounds.json does not read, since it is in the source release alone. The build installs with --check-build-dependencies, which fails on a Cython outside it. Move this when a charset-normalizer release raises that limit.",
+      "description": "lxml 6.1.3's source release asks for Cython>=3.2.9,<3.3 to build, and charset-normalizer 3.5.3's build backend for Cython>=3.2,<3.4 when it builds its C extension, which python/renovate-bounds.json does not read, since each is in a source release alone. The build installs with --check-build-dependencies, which fails on a Cython outside either. Move this when an lxml release raises its limit. It holds build.lock's Cython alone: jq's build has its own, below.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["pypi"],
       "matchPackageNames": ["cython"],
-      "allowedVersions": "<3.4"
+      "allowedVersions": "<3.3",
+      "matchDepTypes": ["build"]
+    },
+    {
+      "description": "jq 1.13.0's source release asks for cython==3.2.3, exactly, to build, so its build takes that Cython alone, from python/build-jq.lock, over build.lock's. Move this with the jq release that asks for another.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchDepTypes": ["jq"],
+      "matchPackageNames": ["cython"],
+      "allowedVersions": "==3.2.3"
+    },
+    {
+      "description": "litellm 1.111.1's source release asks for maturin==1.15.0, exactly, to build, so its build takes that maturin alone, from python/build-litellm.lock, over build.lock's. Move this with the litellm release that asks for another.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchDepTypes": ["litellm"],
+      "matchPackageNames": ["maturin"],
+      "allowedVersions": "==1.15.0"
+    },
+    {
+      "description": "playwright-python's pyproject.toml, at the commit the Containerfile builds, asks for exactly these build backends, so its build takes them alone, from python/build-playwright.lock, over build.lock's. Renovate proposes none of them on its own: go run ./cmd/divbast-pins sets each to the version that pyproject.toml asks, in the playwright-python pull request, whose fileFilters take python/**, and fails, naming it, on one it asks for that pins.txt has no line for. pyelftools, which auditwheel asks for with a lower bound alone, moves on its own.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchDepTypes": ["playwright"],
+      "matchPackageNames": ["setuptools", "setuptools-scm", "wheel", "auditwheel"],
+      "enabled": false
     },
     {
       "description": "The packages the toolchain stage installs move together, in one pull request, and merge once every check passes.",

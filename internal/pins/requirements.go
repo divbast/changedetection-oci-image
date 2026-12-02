@@ -191,18 +191,54 @@ const (
 	// list leaves out.
 	KindNeeded = "needed by "
 	// KindBuild is a build backend, or one of its own requirements, which
-	// a source build needs and the image never ships.
+	// a source build needs and the image never ships. Its comment says
+	// "builds <packages> from source" for build.lock, the venv every
+	// source build shares, or "builds <package> alone" for the venv of
+	// that one package's build alone, which takes build.lock and then its
+	// own pins over it: a package that asks for a backend at a version no
+	// other build takes, as jq asks for Cython 3.2.3 exactly.
 	KindBuild = "builds "
 )
+
+// The depType Renovate's managers give each pins.txt line, which the
+// generated bounds match on: a runtime pin's, a build.lock pin's, and,
+// for a pin of one package's build alone, that package's normalised name.
+const (
+	DepRuntime = "runtime"
+	DepBuild   = "build"
+)
+
+// fromSource is the phrase every build.lock pin's comment holds, and no
+// pin of one package's build alone may: Renovate's manager for build.lock
+// pins finds them by it.
+const fromSource = " from source"
+
+// alone is the comment of a pin for one package's build alone:
+// "builds <package> alone", then, after a comma, colon or semicolon, why.
+var alone = regexp.MustCompile(`^builds ([A-Za-z0-9][A-Za-z0-9._-]*) alone(?:[,:;] (.*))?$`)
 
 // Pin is one line of pins.txt: a package at one version, and the comment
 // above it, which says why the line is there.
 type Pin struct {
 	Name, Version string
 	// Kind is KindUnpinned, KindNeeded or KindBuild, and Note the whole
-	// comment.
-	Kind, Note string
-	Line       int
+	// comment. Scope is, for a KindBuild pin of one package's build alone,
+	// that package's normalised name, and "" for every other pin.
+	Kind, Note, Scope string
+	Line              int
+}
+
+// DepType is the depType Renovate's managers give p's line: DepRuntime,
+// DepBuild, or the package whose build alone it is for.
+func (p *Pin) DepType() string {
+	switch {
+	case p.Scope != "":
+		return p.Scope
+	case p.Kind == KindBuild:
+		return DepBuild
+	default:
+		return DepRuntime
+	}
 }
 
 // pinLine is a pins.txt line: one package at one version.
@@ -211,7 +247,12 @@ var pinLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)==([A-Za-z0-9.!+_
 // ParsePins reads pins.txt: each line a package==version, under a comment
 // that says which kind of pin it is, from KindUnpinned, KindNeeded and
 // KindBuild. A pin with no such comment, a comment with no pin under it, a
-// range, or a package pinned twice is an error.
+// range, a build pin whose comment says neither "from source" nor
+// "builds <package> alone", or says both, or a package pinned twice for
+// one environment is an error. The environments are the runtime,
+// build.lock's, and each package's build alone, so a package the image
+// runs may also be a build pin, and a build.lock pin may be pinned again,
+// at another version, for one package's build alone.
 func ParsePins(r io.Reader) ([]Pin, error) {
 	var pins []Pin
 	seen := map[string]int{}
@@ -247,11 +288,25 @@ func ParsePins(r io.Reader) ([]Pin, error) {
 			if kind == "" {
 				return nil, fmt.Errorf("pins.txt line %d: the comment %q says none of %q, %q or %q", noteLine, note, KindUnpinned, KindNeeded, KindBuild)
 			}
-			if first, ok := seen[Normalize(m[1])]; ok {
-				return nil, fmt.Errorf("pins.txt line %d: %s is pinned twice, here and on line %d", n, m[1], first)
+			p := Pin{Name: m[1], Version: m[2], Kind: kind, Note: note, Line: n}
+			if kind == KindBuild {
+				scoped := alone.FindStringSubmatch(note)
+				switch {
+				case scoped != nil && strings.Contains(note, fromSource):
+					return nil, fmt.Errorf("pins.txt line %d: %q says both alone and from source: a pin is for build.lock, %q, or for one package's build alone, %q",
+						noteLine, note, KindBuild+"<packages>"+fromSource, KindBuild+"<package> alone")
+				case scoped != nil:
+					p.Scope = Normalize(scoped[1])
+				case !strings.Contains(note, fromSource):
+					return nil, fmt.Errorf("pins.txt line %d: %q says neither %q nor %q", noteLine, note, KindBuild+"<packages>"+fromSource, KindBuild+"<package> alone")
+				}
 			}
-			seen[Normalize(m[1])] = n
-			pins = append(pins, Pin{Name: m[1], Version: m[2], Kind: kind, Note: note, Line: n})
+			key := p.DepType() + "/" + Normalize(m[1])
+			if first, ok := seen[key]; ok {
+				return nil, fmt.Errorf("pins.txt line %d: %s is pinned twice for one environment, here and on line %d", n, m[1], first)
+			}
+			seen[key] = n
+			pins = append(pins, p)
 			note = ""
 		}
 	}
@@ -340,12 +395,25 @@ func Merge(reqs []Requirement, pins []Pin) ([]Pinned, error) {
 	return out, errors.Join(errs...)
 }
 
-// Build is pins' build backends: the KindBuild pins, each at its version.
+// Build is pins' build backends for build.lock: the KindBuild pins of no
+// one package's build alone, each at its version.
 func Build(pins []Pin) []Pinned {
 	var out []Pinned
 	for _, p := range pins {
-		if p.Kind == KindBuild {
+		if p.Kind == KindBuild && p.Scope == "" {
 			out = append(out, Pinned{Name: p.Name, Version: p.Version, Why: "pins.txt: " + p.Note})
+		}
+	}
+	return out
+}
+
+// Scoped is pins' build backends for each package's build alone, by that
+// package's normalised name.
+func Scoped(pins []Pin) map[string][]Pinned {
+	out := map[string][]Pinned{}
+	for _, p := range pins {
+		if p.Scope != "" {
+			out[p.Scope] = append(out[p.Scope], Pinned{Name: p.Name, Version: p.Version, Why: "pins.txt: " + p.Note})
 		}
 	}
 	return out

@@ -490,20 +490,65 @@ zope-event==6.2
 # needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
 zope-interface==8.7
 
-# builds aiohttp, charset-normalizer, frozenlist, multidict, propcache and yarl from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, tiktoken, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
 setuptools==84.2.1
 
-# builds aiohttp from source
+# builds aiohttp and brotli from source
 pkgconfig==1.6.0
 
 # builds frozenlist, propcache and yarl from source, for their own build backend
 expandvars==1.1.2
 
-# builds chardet, charset-normalizer, frozenlist, propcache and yarl from source; charset-normalizer takes Cython below 3.4
-cython==3.3.2
+# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; lxml takes Cython below 3.3, charset-normalizer below 3.4
+cython==3.2.9
+
+# builds cryptography, frostwork, hf-xet, jiter, orjson, pydantic-core, rpds-py and tokenizers from source; jiter and pydantic-core take maturin 1.16.0 or later
+maturin==1.16.0
+
+# builds numpy from source
+meson-python==0.22.1
+
+# builds numpy from source, for meson-python
+meson==1.12.1
+
+# builds numpy from source, for meson-python
+pyproject-metadata==0.12.1
+
+# builds numpy, opencv-python-headless and rapidfuzz from source, since Docker Hardened Images have no ninja
+ninja==1.13.2
+
+# builds rapidfuzz from source
+scikit-build-core==1.1.2
+
+# builds opencv-python-headless from source
+scikit-build==0.19.1
+
+# builds opencv-python-headless from source, for scikit-build
+distro==1.9.0
+
+# builds pillow from source
+pybind11==3.1.0
+
+# builds tiktoken from source
+setuptools-rust==1.13.0
+
+# builds tiktoken from source, for setuptools-rust
+semantic-version==2.10.0
+
+# builds jq, tiktoken and zope-interface from source, and opencv-python-headless, for scikit-build
+wheel==0.48.0
+
+# builds frozenlist, numpy, opencv-python-headless, propcache, pyyaml, rapidfuzz and yarl from source, for their own backends, meson-python, scikit-build, scikit-build-core, hatchling and setuptools-scm
+packaging==26.4
+
+# builds cffi from source, whose wheel cryptography's and gevent's builds then import, with this beside it
+pycparser==3.12
 
 # builds chardet from source
 hatchling==1.33.0
+
+# builds chardet from source, for hatchling
+pluggy==1.7.0
 
 # builds chardet from source, for its version
 hatch-vcs==0.5.0
@@ -520,7 +565,13 @@ ast-serialize==0.13.1
 # builds chardet from source, for mypy
 librt==0.17.0
 
-# builds chardet from source, for hatchling, hatch-mypyc and mypy
+# builds chardet from source, for mypy
+mypy-extensions==1.2.0
+
+# builds chardet from source, for mypy
+typing-extensions==4.16.0
+
+# builds chardet and rapidfuzz from source, for hatchling, hatch-mypyc, mypy and scikit-build-core
 pathspec==1.1.1
 
 # builds chardet from source, for hatchling
@@ -529,8 +580,29 @@ tomlkit==0.15.3
 # builds chardet from source, for hatchling
 trove-classifiers==2026.9.21.13
 
-# builds chardet from source, for hatch-vcs
+# builds chardet and lazy-object-proxy from source, for hatch-vcs and its own build
 setuptools-scm==10.3.4
 
-# builds chardet from source, for hatch-vcs and setuptools-scm
+# builds chardet and lazy-object-proxy from source, for setuptools-scm
 vcs-versioning==2.6.0
+
+# builds jq alone, which asks for exactly this Cython
+cython==3.2.3
+
+# builds litellm alone, which asks for exactly this maturin
+maturin==1.15.0
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+setuptools==80.9.0
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+setuptools-scm==8.3.1
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+wheel==0.45.1
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+auditwheel==6.2.0
+
+# builds playwright alone, for auditwheel
+pyelftools==0.33

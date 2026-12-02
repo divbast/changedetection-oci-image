@@ -70,7 +70,9 @@ func WriteLock(w io.Writer, l Lock) error {
 // WriteFiles writes every file of locked, one a line, as its sha256 and the
 // URL PyPI serves it at, after the header as comments, in the order of
 // their URLs: what a build fetches, and checks, before pip reads anything,
-// so no package's code runs while the network is on.
+// so no package's code runs while the network is on. A file two locks
+// share, as a package the image runs and a build backend at one version
+// do, is written once.
 func WriteFiles(w io.Writer, header []string, locked []Locked) error {
 	var b strings.Builder
 	for _, h := range header {
@@ -81,6 +83,7 @@ func WriteFiles(w io.Writer, header []string, locked []Locked) error {
 		files = append(files, l.Files...)
 	}
 	slices.SortFunc(files, func(a, b File) int { return cmp.Compare(a.URL, b.URL) })
+	files = slices.CompactFunc(files, func(a, b File) bool { return a.URL == b.URL && a.SHA256 == b.SHA256 })
 	for _, f := range files {
 		b.WriteString(f.SHA256 + " " + f.URL + "\n")
 	}

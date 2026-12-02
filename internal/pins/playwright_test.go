@@ -125,11 +125,17 @@ func githubAndNPMWith(t *testing.T, dockerfile, pyproject string) Sources {
 	return Sources{Client: srv.Client(), GitHub: srv.URL, NPM: srv.URL + "/npm", Delays: []time.Duration{}}
 }
 
-// opencvPins is pins.txt's OpenCV line, at version.
+// playwrightBackends is pins.txt's pins of the backends pyproject's
+// [build-system] asks for, for Playwright's build alone.
+const playwrightBackends = "# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.9.0\n" +
+	"# builds playwright alone\nsetuptools-scm==8.3.1\n"
+
+// opencvPins is pins.txt's OpenCV line, at version, beside the pins of
+// Playwright's build backends.
 func opencvPins(t *testing.T, version string) []Pin {
 	t.Helper()
 	pins, err := ParsePins(strings.NewReader("# needed by the screenshot comparison: upstream's Dockerfile installs it beside its requirements\n" +
-		"opencv-python-headless==" + version + "\n"))
+		"opencv-python-headless==" + version + "\n" + playwrightBackends))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,5 +269,89 @@ func TestPlaywrightRequirementsMet(t *testing.T) {
 	bare := githubAndNPMWith(t, dockerfileFixture, "[project]\nname = \"playwright\"\n")
 	if _, err := Beside(t.Context(), bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, envs); err == nil || !strings.Contains(err.Error(), "dependencies") {
 		t.Errorf("Beside() with no dependencies list = %v; want an error naming it", err)
+	}
+}
+
+// TestPlaywrightBuildBackends holds Playwright's build venv, build.lock's
+// pins with Playwright's own over them, to what playwright-python's
+// pyproject.toml asks for in [build-system], as --check-build-dependencies
+// will in the build.
+func TestPlaywrightBuildBackends(t *testing.T) {
+	t.Parallel()
+	src := githubAndNPM(t, dockerfileFixture)
+	cf := playwrightCF("1.56.0", "1.56.1", driverSHA512())
+	opencv := "# needed by the screenshot comparison: upstream's Dockerfile installs it beside its requirements\nopencv-python-headless==4.13.0.92\n"
+	for _, tt := range []struct {
+		name, pins string
+		want       []string
+	}{
+		{"missing", opencv, []string{"setuptools==80.9.0", "setuptools-scm==8.3.1", "builds playwright alone"}},
+		// build.lock's setuptools, with no pin of Playwright's own over it
+		{
+			"shared-too-new", opencv + "# builds cffi from source\nsetuptools==84.2.1\n# builds playwright alone\nsetuptools-scm==8.3.1\n",
+			[]string{"setuptools 84.2.1", "line 4", "builds playwright alone"},
+		},
+		{
+			"alone-wrong", opencv + "# builds playwright alone\nsetuptools==80.9.1\n# builds playwright alone\nsetuptools-scm==8.3.1\n",
+			[]string{"setuptools 80.9.1"},
+		},
+		// Another package's pin is not Playwright's
+		{
+			"other-scope", opencv + "# builds jq alone\nsetuptools==80.9.0\n# builds playwright alone\nsetuptools-scm==8.3.1\n",
+			[]string{"setuptools==80.9.0"},
+		},
+	} {
+		pins, err := ParsePins(strings.NewReader(tt.pins))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Beside(t.Context(), src, cf, pins, playwrightLocked, DistEnvs("3.15.2"))
+		for _, w := range tt.want {
+			if err == nil || !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: Beside() = %v; want an error naming %q", tt.name, err, w)
+			}
+		}
+	}
+	// build.lock's pin meets it when no pin of Playwright's own is there
+	pins, err := ParsePins(strings.NewReader(opencv + "# builds cffi from source\nsetuptools==80.9.0\n# builds playwright alone\nsetuptools-scm==8.3.1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Beside(t.Context(), src, cf, pins, playwrightLocked, DistEnvs("3.15.2")); err != nil {
+		t.Errorf("Beside() with build.lock's setuptools 80.9.0 = %v; want nil", err)
+	}
+	// A pyproject.toml with no [build-system] requires is refused
+	bare := githubAndNPMWith(t, dockerfileFixture, "[project]\nname = \"playwright\"\ndependencies = [\"pyee>=13,<14\", \"greenlet>=3.1.1\"]\n")
+	if _, err = Beside(t.Context(), bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
+		t.Errorf("Beside() with no [build-system] requires = %v; want an error naming it", err)
+	}
+	// playwright-python writes its pyproject.toml with CRLF line ends
+	crlf := githubAndNPMWith(t, dockerfileFixture, strings.ReplaceAll(pyproject, "\n", "\r\n"))
+	if _, err = Beside(t.Context(), crlf, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err != nil {
+		t.Errorf("Beside() with CRLF line ends = %v; want nil", err)
+	}
+	// Another table's requires is not [build-system]'s
+	other := githubAndNPMWith(t, dockerfileFixture, "[build-system]\nbuild-backend = \"setuptools.build_meta\"\n\n[tool.other]\n"+
+		"requires = [\"setuptools==80.9.0\"]\n\n[project]\ndependencies = [\"pyee>=13,<14\", \"greenlet>=3.1.1\"]\n")
+	if _, err = Beside(t.Context(), other, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
+		t.Errorf("Beside() with requires in another table alone = %v; want an error naming [build-system]", err)
+	}
+}
+
+// TestSetPlaywrightBackends moves each pin for Playwright's build alone
+// to the version playwright-python's pyproject.toml asks for with ==,
+// and nothing else.
+func TestSetPlaywrightBackends(t *testing.T) {
+	t.Parallel()
+	in := "# builds cffi from source\nsetuptools==84.2.1\n\n" +
+		"# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.8.0\n\n" +
+		"# builds playwright alone\nsetuptools-scm==8.3.1\n\n" +
+		"# builds playwright alone, for auditwheel\npyelftools==0.32\n"
+	want := "# builds cffi from source\nsetuptools==84.2.1\n\n" +
+		"# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.9.0\n\n" +
+		"# builds playwright alone\nsetuptools-scm==8.3.1\n\n" +
+		"# builds playwright alone, for auditwheel\npyelftools==0.32\n"
+	if got := string(SetPlaywrightBackends([]byte(in), []byte(pyproject))); got != want {
+		t.Errorf("SetPlaywrightBackends() =\n%s\nwant\n%s", got, want)
 	}
 }

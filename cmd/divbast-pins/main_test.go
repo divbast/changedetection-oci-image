@@ -128,6 +128,7 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 		"/pypi/ujson/6.0.0/json":         release("ujson-6.0.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", "ujson-6.0.0.tar.gz"),
 		"/pypi/cryptography/50.0.2/json": release("cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl", "cryptography-50.0.2.tar.gz"),
 		"/pypi/setuptools/82.0.1/json":   release("setuptools-82.0.1-py3-none-any.whl", "setuptools-82.0.1.tar.gz"),
+		"/pypi/setuptools/80.9.0/json":   release("setuptools-80.9.0-py3-none-any.whl", "setuptools-80.9.0.tar.gz"),
 		"/pypi/pillow/13.0.0/json":       release("pillow-13.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "pillow-13.0.0.tar.gz"),
 		"/pypi/psycopg2/2.9.13/json":     release("psycopg2-2.9.13.tar.gz"),
 		"/pypi/opencv-python-headless/4.13.0.92/json": release("opencv_python_headless-4.13.0.92-cp37-abi3-manylinux_2_28_x86_64.whl",
@@ -147,7 +148,7 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/setup.py":
 			_, _ = w.Write([]byte("driver_version = \"1.56.1\"\n"))
 		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/pyproject.toml":
-			_, _ = w.Write([]byte("[project]\nname = \"playwright\"\ndependencies = []\n"))
+			_, _ = w.Write([]byte("[build-system]\nrequires = [\"setuptools==82.0.1\"]\n\n[project]\nname = \"playwright\"\ndependencies = []\n"))
 		case r.URL.Path == "/npm/playwright-core/1.56.1":
 			_ = json.NewEncoder(w).Encode(map[string]any{"dist": map[string]string{"integrity": "sha512-" + base64.StdEncoding.EncodeToString(integrity[:])}})
 		case r.URL.Path == upstreamPath:
@@ -367,6 +368,9 @@ Pillow==13.0.0
 
 # upstream leaves it unpinned: psycopg2>=2.9.5
 psycopg2==2.9.13
+
+# builds playwright alone, as its pyproject.toml asks
+setuptools==82.0.1
 ` + opencvPin
 	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(mixedPins), 0o600); err != nil {
 		t.Fatal(err)
@@ -564,5 +568,93 @@ func TestTyFollowsPython(t *testing.T) {
 	}
 	if got, want := read(t, dir, "ty.toml"), strings.Replace(ty, "3.14", "3.15", 1); got != want {
 		t.Errorf("ty.toml = %q, want %q", got, want)
+	}
+}
+
+// TestScopedLocks is pins.txt pinning a backend for one package's build
+// alone, beside build.lock's, and a package the image runs pinned again
+// as a build backend: each scope gets a lock of its own, files.txt names
+// each file once, -check holds the new lock, and a lock no pin is for, or
+// a scope the lock does not build from source, is refused.
+func TestScopedLocks(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	scoped := pinsTxt + "\n# builds ujson alone, which asks for this setuptools exactly\nsetuptools==80.9.0\n" +
+		"\n# builds ujson from source, for its own tests\nsix==1.17.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(scoped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	lock := read(t, dir, "python/build-ujson.lock")
+	if !strings.Contains(lock, "setuptools==80.9.0 \\\n") || strings.Contains(lock, "82.0.1") || !strings.Contains(lock, "ujson's build alone") {
+		t.Errorf("build-ujson.lock =\n%s\nwant setuptools 80.9.0 alone, for ujson's build", lock)
+	}
+	if b := read(t, dir, "python/build.lock"); !strings.Contains(b, "setuptools==82.0.1 \\\n") || !strings.Contains(b, "six==1.17.0 \\\n") {
+		t.Errorf("build.lock =\n%s\nwant setuptools 82.0.1 and six", b)
+	}
+	files := read(t, dir, "python/files.txt")
+	if n := strings.Count(files, "/six-1.17.0-py2.py3-none-any.whl\n"); n != 1 {
+		t.Errorf("files.txt names six's wheel %d times, want once:\n%s", n, files)
+	}
+	if !strings.Contains(files, "/setuptools-80.9.0-py3-none-any.whl\n") {
+		t.Errorf("files.txt =\n%s\nwant ujson's setuptools", files)
+	}
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check when current = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
+	edited := strings.Replace(lock, "80.9.0", "80.9.1", 1)
+	if err := os.WriteFile(filepath.Join(dir, "python", "build-ujson.lock"), []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(out, "--- python/build-ujson.lock") {
+		t.Errorf("-check of a stale build-ujson.lock = %d,\n%s\nwant 1 and its diff", code, out)
+	}
+
+	// A lock for a package nothing pins for any more
+	if err := os.WriteFile(filepath.Join(dir, "python", "build-old.lock"), []byte("# old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "python/build-old.lock") {
+		t.Errorf("-check with a stray build-old.lock = %d, %q; want 1, naming it", code, errs)
+	}
+	if err := os.Remove(filepath.Join(dir, "python", "build-old.lock")); err != nil {
+		t.Fatal(err)
+	}
+
+	// six comes from its wheel: no build of its own to pin for
+	wheel := pinsTxt + "\n# builds six alone\nsetuptools==80.9.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(wheel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "builds no six from source") {
+		t.Errorf("-check with a scope the lock takes a wheel of = %d, %q; want 1, naming six", code, errs)
+	}
+}
+
+// TestPlaywrightBackendsFollow is a playwright-python commit whose
+// pyproject.toml asks for another build backend version: generate moves
+// pins.txt's pin for Playwright's build alone, and -check reports it.
+func TestPlaywrightBackendsFollow(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	old := pinsTxt + "\n# builds playwright alone, as its pyproject.toml asks\nsetuptools==80.9.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(out, "+setuptools==82.0.1") || !strings.Contains(out, "--- python/pins.txt") {
+		t.Errorf("-check = %d,\n%s\nwant 1, and pins.txt moving Playwright's setuptools to 82.0.1", code, out)
+	}
+	if code, _, errs := runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	if got := read(t, dir, "python/pins.txt"); !strings.HasSuffix(got, "# builds playwright alone, as its pyproject.toml asks\nsetuptools==82.0.1\n") {
+		t.Errorf("pins.txt =\n%s\nwant Playwright's setuptools at 82.0.1", got)
+	}
+	if lock := read(t, dir, "python/build-playwright.lock"); !strings.Contains(lock, "setuptools==82.0.1 \\\n") {
+		t.Errorf("build-playwright.lock =\n%s\nwant setuptools 82.0.1", lock)
 	}
 }

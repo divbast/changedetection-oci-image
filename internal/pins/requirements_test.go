@@ -154,6 +154,10 @@ func TestParsePinsRefuses(t *testing.T) {
 		{"unknown-kind", "# because\ncryptography==50.0.2\n", "because"},
 		{"range", "# builds cffi from source\nsetuptools>=82\n", "setuptools>=82"},
 		{"twice", "# builds cffi from source\nsetuptools==82.0.1\n# builds PyYAML from source\nsetuptools==82.0.0\n", "twice"},
+		{"twice-runtime", "# needed by apprise\nsix==1.17.0\n# upstream leaves it unpinned: six\nsix==1.16.0\n", "twice"},
+		{"twice-alone", "# builds jq alone, which asks for it exactly\ncython==3.2.3\n# builds jq alone\ncython==3.2.4\n", "twice"},
+		{"build-neither", "# builds cffi\nsetuptools==82.0.1\n", "neither"},
+		{"build-both", "# builds jq alone, from source\ncython==3.2.3\n", "both"},
 		{"dangling", "# builds cffi from source\n", "line 1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,6 +167,45 @@ func TestParsePinsRefuses(t *testing.T) {
 				t.Errorf("ParsePins(%q) = %v, want an error naming %q", tt.text, err, tt.want)
 			}
 		})
+	}
+}
+
+// TestParsePinsScopes is a package pinned once for each environment: the
+// runtime, build.lock's venv, and one package's build alone.
+func TestParsePinsScopes(t *testing.T) {
+	t.Parallel()
+	pins, err := ParsePins(strings.NewReader(`# needed by hatchling
+packaging==26.4
+
+# builds chardet from source, for hatchling
+packaging==26.4
+
+# builds lxml and numpy from source
+cython==3.2.9
+
+# builds jq alone, which asks for Cython 3.2.3 exactly
+cython==3.2.3
+
+# builds Playwright alone
+setuptools==80.9.0
+`))
+	if err != nil {
+		t.Fatalf("ParsePins() = %v", err)
+	}
+	types := make([]string, 0, len(pins))
+	for _, p := range pins {
+		types = append(types, p.DepType())
+	}
+	if want := []string{DepRuntime, DepBuild, DepBuild, "jq", "playwright"}; !slices.Equal(types, want) {
+		t.Errorf("DepType() of each pin = %q, want %q", types, want)
+	}
+	if b := Build(pins); len(b) != 2 || b[0].Name != "packaging" || b[1].Name != "cython" || b[1].Version != "3.2.9" {
+		t.Errorf("Build() = %+v, want build.lock's packaging and Cython 3.2.9 alone", b)
+	}
+	scoped := Scoped(pins)
+	if len(scoped) != 2 || len(scoped["jq"]) != 1 || scoped["jq"][0].Version != "3.2.3" ||
+		len(scoped["playwright"]) != 1 || scoped["playwright"][0].Name != "setuptools" {
+		t.Errorf("Scoped() = %+v, want jq's Cython 3.2.3 and Playwright's setuptools", scoped)
 	}
 }
 
