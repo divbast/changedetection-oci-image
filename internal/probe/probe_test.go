@@ -1,118 +1,107 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package probe_test
+package probe
 
 import (
 	"bytes"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/divbast/changedetection-oci-image/internal/probe"
+	"time"
 )
 
-// answering is a server that answers every request with status and body.
-func answering(t *testing.T, status int, body string) string {
+// answer is a server that answers GET /login with status and a page, and
+// 404 to every other path and method, so a probe that asks for the wrong
+// one fails.
+func answer(t *testing.T, status int) string {
 	t.Helper()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/login" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		if status/100 == 3 {
+			w.Header().Set("Location", "/")
+		}
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
+		_, _ = w.Write([]byte("<!DOCTYPE html><title>Change Detection</title>"))
 	}))
-	t.Cleanup(s.Close)
-	return s.URL
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
-// redirecting is a server that answers every request with a 302 to
-// location.
-func redirecting(t *testing.T, location string) string {
-	t.Helper()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", location)
-		w.WriteHeader(http.StatusFound)
-	}))
-	t.Cleanup(s.Close)
-	return s.URL
-}
-
-// closedURL is a URL nothing listens on.
-func closedURL(t *testing.T) string {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return "http://" + addr + "/"
-}
-
-func TestProbe(t *testing.T) {
+// TestHealthLogin200: health is changedetection.io's login page
+// answering 200, which the app's own views render whether or not a
+// password is set. It prints nothing then.
+func TestHealthLogin200(t *testing.T) {
 	t.Parallel()
-
-	app := answering(t, http.StatusOK, probe.Page)
-	health := answering(t, http.StatusOK, "ok")
-
-	tests := []struct {
-		name            string
-		appURL, health  string
-		wantCode        int
-		wantStderrLines []string
-	}{
-		{name: "healthy", appURL: app + "/", health: health + "/healthz"},
-		{
-			name: "page-wrong", appURL: answering(t, http.StatusOK, "Hello from somewhere else"), health: health + "/healthz",
-			wantCode: 1, wantStderrLines: []string{`page: GET / answered 200 "Hello from somewhere else", want 200 "Hello from oci-image-template"`},
-		},
-		{
-			name: "healthz-503", appURL: app + "/", health: answering(t, http.StatusServiceUnavailable, "down"),
-			wantCode: 1, wantStderrLines: []string{"healthz: GET /healthz answered 503, want 200"},
-		},
-		{
-			// Followed, the redirect would pass /healthz on the page's
-			// answer
-			name: "healthz-redirects", appURL: app + "/", health: redirecting(t, app+"/"),
-			wantCode: 1, wantStderrLines: []string{"healthz: GET /healthz answered 302, want 200"},
-		},
-		{
-			// Followed, the redirect would pass the page on whatever
-			// answers where it leads
-			name: "page-redirects", appURL: redirecting(t, app+"/"), health: health + "/healthz",
-			wantCode: 1, wantStderrLines: []string{`page: GET / answered 302 "", want 200 "Hello from oci-image-template"`},
-		},
-		{
-			name: "both-unreachable", appURL: closedURL(t), health: closedURL(t),
-			wantCode: 1, wantStderrLines: []string{"healthz: ", "page: "},
-		},
+	var stderr bytes.Buffer
+	if code := Probe(t.Context(), Options{Origin: answer(t, http.StatusOK), Within: time.Second}, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Errorf("Probe() = %d, %q; want 0 and nothing", code, stderr.String())
 	}
-	for _, tt := range tests {
+}
+
+// TestHealthLines: anything but 200 from /login, a redirect included,
+// which the probe never follows, and no answer at all, are each one
+// "login:" line that says what came back, within the probe's time.
+func TestHealthLines(t *testing.T) {
+	t.Parallel()
+	const within = 300 * time.Millisecond
+	// A port nothing listens on
+	closed := func() string {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		_ = l.Close()
+		return "http://" + addr
+	}
+	// A listener that accepts and never answers
+	silent := func() string {
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				t.Cleanup(func() { _ = c.Close() })
+			}
+		}()
+		return "http://" + l.Addr().String()
+	}
+	for _, tt := range []struct {
+		name, origin string
+		want         string
+	}{
+		{"redirect", answer(t, http.StatusFound), "login: GET /login answered 302, want 200\n"},
+		{"not-found", answer(t, http.StatusNotFound), "login: GET /login answered 404, want 200\n"},
+		{"error", answer(t, http.StatusInternalServerError), "login: GET /login answered 500, want 200\n"},
+		{"refused", closed(), "login: "},
+		{"silent", silent(), "login: "},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
 			var stderr bytes.Buffer
-			code := probe.Probe(t.Context(), tt.appURL, tt.health, &stderr)
-			if code != tt.wantCode {
-				t.Errorf("Probe() = %d, want %d; stderr %q", code, tt.wantCode, stderr.String())
+			at := time.Now()
+			code := Probe(t.Context(), Options{Origin: tt.origin, Within: within}, &stderr)
+			took := time.Since(at)
+			if code != 1 || !strings.HasPrefix(stderr.String(), tt.want) {
+				t.Errorf("Probe() = %d, %q; want 1, starting %q", code, stderr.String(), tt.want)
 			}
-			lines := strings.Split(strings.TrimSuffix(stderr.String(), "\n"), "\n")
-			if tt.wantCode == 0 {
-				if stderr.Len() != 0 {
-					t.Errorf("Probe() printed %q, want nothing when healthy", stderr.String())
-				}
-				return
+			if n := strings.Count(stderr.String(), "\n"); n != 1 {
+				t.Errorf("stderr = %q, %d lines; want one", stderr.String(), n)
 			}
-			if len(lines) != len(tt.wantStderrLines) {
-				t.Fatalf("Probe() printed %q, want one line for each half that failed: %q", lines, tt.wantStderrLines)
-			}
-			for i, want := range tt.wantStderrLines {
-				if !strings.HasPrefix(lines[i], want) {
-					t.Errorf("line %d = %q, want it to start %q", i+1, lines[i], want)
-				}
+			if took > within+time.Second {
+				t.Errorf("Probe() took %v, past its budget of %v", took, within)
 			}
 		})
 	}

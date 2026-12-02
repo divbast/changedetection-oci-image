@@ -1,68 +1,84 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-// Package probe is the image's health probe, which the image's
-// HEALTHCHECK runs as divbast-changedetection health. An upstream Python app cannot
-// host a probe subcommand, so the probe is a small binary of its own. Both
-// halves are on the app port: the app serves /healthz beside its page.
+// Package probe is the image's health check: changedetection.io answers
+// its login page, and listens on every address, so the container's port
+// reaches it.
 //
-// Unlike the Go core's probe, which it is copied from, it follows no
-// redirect, and reports one as the status it is. A Python app's framework
-// commonly redirects, to a URL base, to HTTPS or to a login page, and a
-// half that followed one would pass on whatever answered where it led,
-// another half's answer among them.
+// The login page is rendered by the app's own views, with 200, whether or
+// not a password is set, and needs no session. The probe follows no
+// redirect, and reports one as the status it is: a check that followed
+// it would pass on whatever answered there.
 package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"syscall"
 	"time"
 )
 
-// Page is exactly what GET / answers.
-const Page = "Hello from oci-image-template"
+// loginPath is the app's login page.
+const loginPath = "/login"
 
-// halfWithin bounds each half of [Probe]: the HEALTHCHECK's 10 s timeout
-// clears both, one after the other.
-const halfWithin = 4 * time.Second
+// readAtMost bounds how much of an answer is read, so that the
+// connection closes cleanly: the login page is a few kilobytes.
+const readAtMost = 1 << 20
 
-// Probe checks the app is healthy, in two halves, neither of which implies
-// the other: healthURL, the app's /healthz, answers 200, and appURL, its
-// /, answers 200 with exactly Page. It prints nothing and returns 0 when
-// both hold. Otherwise it prints one "<check>: <reason>" line for each
-// half that failed, healthz or page, to stderr, which is the only record
-// of why, and returns 1.
-func Probe(ctx context.Context, appURL, healthURL string, stderr io.Writer) int {
-	code := 0
-	if err := half(ctx, healthURL, func(status int, _ []byte) error {
-		if status != http.StatusOK {
-			return fmt.Errorf("GET /healthz answered %d, want 200", status)
-		}
-		return nil
-	}); err != nil {
-		_, _ = fmt.Fprintln(stderr, "healthz:", err)
-		code = 1
-	}
-	if err := half(ctx, appURL, func(status int, body []byte) error {
-		if status != http.StatusOK || string(body) != Page {
-			return fmt.Errorf("GET / answered %d %q, want 200 %q", status, body, Page)
-		}
-		return nil
-	}); err != nil {
-		_, _ = fmt.Fprintln(stderr, "page:", err)
-		code = 1
-	}
-	return code
+// Options say where the app is, and how long it has to answer.
+type Options struct {
+	// Origin is the app's address from inside the container,
+	// http://127.0.0.1:5000 by default.
+	Origin string
+	Within time.Duration
+	// Port, when not 0, is the port the app must listen on on every
+	// address, as the network namespace that Proc, /proc, describes.
+	Port int
+	Proc string
 }
 
-// half sends GET url within halfWithin, and returns what check makes of
-// the answer, a redirect's included, or why there was none.
-func half(ctx context.Context, url string, check func(status int, body []byte) error) error {
-	ctx, cancel := context.WithTimeout(ctx, halfWithin)
+// Probe asks the app for GET /login, and returns 0 when it answers 200
+// and, with o.Port set, listens on that port on every address, printing
+// nothing. Otherwise it prints one "login: <reason>" or
+// "listen: <reason>" line to stderr, which is the only record of why, and
+// returns 1. A request refused because the app listens on another address
+// alone, which LISTEN_HOST can make it do, is the listen line, which says
+// what to change.
+func Probe(ctx context.Context, o Options, stderr io.Writer) int {
+	// A failed write to stderr leaves nowhere better to report it.
+	if err := login(ctx, o); err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) && o.Port != 0 {
+			if lerr := listening(o.Proc, o.Port); errors.Is(lerr, errNotEveryAddress) {
+				_, _ = fmt.Fprintln(stderr, "listen:", lerr)
+				return 1
+			}
+		}
+		_, _ = fmt.Fprintln(stderr, "login:", err)
+		return 1
+	}
+	if o.Port == 0 {
+		return 0
+	}
+	if err := listening(o.Proc, o.Port); err != nil {
+		_, _ = fmt.Fprintln(stderr, "listen:", err)
+		return 1
+	}
+	return 0
+}
+
+func login(ctx context.Context, o Options) error {
+	u, err := url.Parse(o.Origin)
+	if err != nil {
+		return err
+	}
+	u.Path = loginPath
+	ctx, cancel := context.WithTimeout(ctx, o.Within)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
 		return err
 	}
@@ -70,16 +86,17 @@ func half(ctx context.Context, url string, check func(status int, body []byte) e
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if err != nil {
-		return err
+	defer func() { _ = resp.Body.Close() }() // read-only, so nothing to lose
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, readAtMost)); err != nil {
+		return fmt.Errorf("GET %s: reading the answer: %w", u.Path, err)
 	}
-	return check(resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s answered %d, want 200", u.Path, resp.StatusCode)
+	}
+	return nil
 }
 
-// noRedirects reports a redirect as its status instead of following it,
-// so each half judges the answer of the URL it was given.
+// noRedirects reports a redirect as its status instead of following it.
 var noRedirects = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

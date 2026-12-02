@@ -357,7 +357,11 @@ RUN retry() { \
 # image ships it: changedetectionio, its tests included, as the pytest
 # packages in the venv are, changedetection.py and the API's
 # specification, with the translations compiled as upstream's image
-# compiles them. /opt/plugins, empty, is where the plugin recipe installs.
+# compiles them. /opt/plugins, empty, is where the plugin recipe installs:
+# a .pth file in the venv's site-packages puts it on Python's path, after
+# the venv's own packages, so a plugin can add packages but never replace
+# one the app ships, as PYTHONPATH, which goes before them, would let it.
+# The build fails unless the venv's Python puts it there, after them.
 # Bytecode, at optimisation level 0, as the app runs, compiled now since
 # the root is read-only at run time: a hash-based .pyc that is never
 # checked against its source needs no timestamp, so the same sources give
@@ -383,6 +387,8 @@ RUN --network=none python3 -m venv --without-pip /app/venv \
     && if ((mo < 10)); then echo "ERROR: pybabel compiled ${mo} translations" >&2; cat /tmp/babel.log >&2; exit 1; fi \
     && echo "${mo} translations" \
     && install -d /opt/plugins \
+    && echo /opt/plugins >"${site}/divbast-plugins.pth" \
+    && /app/venv/bin/python -I -B -c 'import sys; p = sys.path; s = sys.argv[1]; sys.exit(0 if s in p and "/opt/plugins" in p and p.index("/opt/plugins") > p.index(s) else "ERROR: /opt/plugins is not on the path after %s: %s" % (s, p))' "${site}" \
     && python3 -m compileall -q -j0 --invalidation-mode unchecked-hash /app/venv/lib /app/changedetectionio /app/changedetection.py
 
 # The 17 locales upstream's image generates, one for each UI translation,
@@ -515,6 +521,7 @@ ARG NODE_IMAGE
 COPY --from=locales /out/ /out/
 COPY --from=runtime / /check/
 COPY --from=app /app /check/app
+COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
 COPY python/requirements.lock build/check-imports.py /check/tmp/
@@ -563,7 +570,8 @@ RUN --network=none while read -r f; do \
     grep -q '^pdftohtml version ' /tmp/pdftohtml; \
     rm -rf /check /tmp/elf /tmp/list /tmp/missing /tmp/pdftohtml
 
-# The image's health probe, static and on the standard library alone.
+# The image's own command: PID 1 around changedetection.io's Python, and
+# the HEALTHCHECK's probe. Static, on the standard library alone.
 FROM dhi.io/golang:1.27.4-debian13-dev@sha256:9a8a57d2e4e8b8539d502f819a8fd9d2827b2fe9da344b0d9a10ecff708165cf AS probe
 ARG CHANGEDETECTION_VERSION
 WORKDIR /src
@@ -571,6 +579,8 @@ WORKDIR /src
 COPY go.mod ./
 COPY cmd/divbast-changedetection/ cmd/divbast-changedetection/
 COPY internal/probe/ internal/probe/
+COPY internal/secret/ internal/secret/
+COPY internal/supervise/ internal/supervise/
 RUN CGO_ENABLED=0 GOFLAGS=-mod=readonly GOTOOLCHAIN=local \
     go build -trimpath -ldflags "-s -w -X main.version=${CHANGEDETECTION_VERSION}" \
     -o /out/divbast-changedetection ./cmd/divbast-changedetection \
@@ -598,12 +608,17 @@ COPY --from=probe --chown=65532:65532 /out/datastore /datastore
 
 # Numbers and prices in en_US's form, as upstream's image sets; no .pyc
 # written at run time, on a read-only root, which the build compiled
-# already; each log line to the engine as it is written; and the plugin
-# directory on Python's path.
+# already; each log line to the engine as it is written; temporary files
+# in /tmp, the one tmpfs; and no check for a newer release, which users
+# may turn on with DISABLE_VERSION_CHECK=false. Playwright needs nothing
+# set: the app only connects to a browser over PLAYWRIGHT_DRIVER_URL,
+# which never looks for a browser of Playwright's own, and never fetches
+# one.
 ENV LC_ALL=en_US.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/opt/plugins
+    TMPDIR=/tmp \
+    DISABLE_VERSION_CHECK=true
 
 # The licences label names this repository's licence and
 # changedetection.io's alone, for now: the full expression of everything
@@ -624,6 +639,14 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/changedetectio
     io.github.divbast.plugins.python-dev="${TOOLCHAIN_IMAGE}"
 
 EXPOSE 5000
+# The start period, the timeout and the retries are the other divbast
+# images', until the app's own start is measured. Podman reads no
+# HEALTHCHECK from an image published as an OCI index: its users pass the
+# same array as --health-cmd.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["/usr/local/bin/divbast-changedetection", "health"]
 USER 65532:65532
-# The app itself, until the image's own PID 1 starts it.
-ENTRYPOINT ["/app/venv/bin/python", "/app/changedetection.py", "-d", "/datastore"]
+# PID 1 checks the settings and /datastore, runs changedetection.io, passes
+# a stop on to it as SIGTERM, and collects every process that ends in the
+# container.
+ENTRYPOINT ["/usr/local/bin/divbast-changedetection", "serve"]
