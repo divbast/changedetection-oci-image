@@ -120,9 +120,9 @@ func TestBrowserNone(t *testing.T) {
 	}
 }
 
-// TestBrowserWebDriver: with WEBDRIVER_URL set, the app has a browser of
-// another kind, so serve says nothing of a browser, and sets no
-// PLAYWRIGHT_DRIVER_URL.
+// TestBrowserWebDriver: with WEBDRIVER_URL set and no token, the app has
+// a browser of another kind, so serve says nothing of a browser, and sets
+// no PLAYWRIGHT_DRIVER_URL; with a token as well, the token wins.
 func TestBrowserWebDriver(t *testing.T) {
 	t.Parallel()
 	var r recorder
@@ -133,6 +133,18 @@ func TestBrowserWebDriver(t *testing.T) {
 	}
 	if got, ok := value(t, r.env, "PLAYWRIGHT_DRIVER_URL"); ok {
 		t.Errorf("PLAYWRIGHT_DRIVER_URL = %q, want it unset", got)
+	}
+	// With a token too, the token wins, as upstream's fetchers read
+	// PLAYWRIGHT_DRIVER_URL before WEBDRIVER_URL: the app gets the
+	// Chromium image's address, and serve says nothing
+	stderr.Reset()
+	r = recorder{}
+	environ = []string{"WEBDRIVER_URL=http://selenium:4444/wd/hub", "CHROMIUM_TOKEN_FILE=" + tokenFile(t, token)}
+	if code := serve(t.Context(), setupFor(t, environ, &r), &stderr); code != 0 || r.calls != 1 || stderr.Len() != 0 {
+		t.Errorf("serve() with a token and WEBDRIVER_URL = %d, %d starts, %q; want 0, one, nothing", code, r.calls, stderr.String())
+	}
+	if got, _ := value(t, r.env, "PLAYWRIGHT_DRIVER_URL"); got != "ws://chromium:3000/?token="+token {
+		t.Errorf("PLAYWRIGHT_DRIVER_URL with a token and WEBDRIVER_URL = %q, want the Chromium image's address", got)
 	}
 	// An empty one is no browser
 	stderr.Reset()

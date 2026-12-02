@@ -107,3 +107,18 @@ func TestStopWhileAppRuns(t *testing.T) { //nolint:paralleltest // signals this 
 		t.Errorf("exit after a stop while the app ran = %d, want Run's 137", code)
 	}
 }
+
+// TestStopJustBeforeApp: a stop that comes after serve's own last look,
+// as the app is about to start, reaches the app through the context, and
+// the code Run gives for it stands: a 137 from the bound, or the app's
+// own failure on its way out, is not turned into 0.
+func TestStopJustBeforeApp(t *testing.T) { //nolint:paralleltest // signals this process
+	s, ctx := catcher(t)
+	stopPID1(t)
+	await(t, "the stop", func() bool { return ctx.Err() != nil })
+	run := s.running(func(context.Context, []string, []string) (int, error) { return 137, nil })
+	code, _ := run(ctx, nil, nil)
+	if got := s.exit(code); got != 137 {
+		t.Errorf("exit after a stop just before the app started = %d, want Run's 137", got)
+	}
+}

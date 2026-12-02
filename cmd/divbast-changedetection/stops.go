@@ -64,10 +64,16 @@ func (s *stops) running(run runFunc) runFunc {
 	}
 }
 
+// set moves serve to phase. Once the app runs, a stop that came before
+// it started, after serve's own last look, is the app's to end, through
+// the context Run takes, so Run's code for it stands.
 func (s *stops) set(phase int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.phase = phase
+	if phase == appRuns {
+		s.outside = false
+	}
 }
 
 // exit is the code serve's process exits with, given the code serve

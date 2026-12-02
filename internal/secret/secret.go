@@ -56,7 +56,7 @@ func Read(env func(string) string, name string) (string, error) {
 const byteOrderMark = '\uFEFF'
 
 // CheckHidden refuses what an editor can leave in a secret file without
-// it showing, which the launcher applies to its token: a byte-order mark, anywhere, the start included; and a
+// it showing, which PID 1 applies to the browser's token: a byte-order mark, anywhere, the start included; and a
 // carriage return, \r, which Read leaves when a file ends in a lone
 // \r, or in more than one line end, since it takes off only one \n or
 // \r\n. Nothing is taken off quietly, so that a secret is never one

@@ -179,8 +179,12 @@ func serve(ctx context.Context, s setup, stderr io.Writer) int {
 	if ctx.Err() != nil {
 		return 0 // stopped before the app started
 	}
+	// A token wins over WEBDRIVER_URL, as upstream's fetchers read
+	// PLAYWRIGHT_DRIVER_URL first; WEBDRIVER_URL alone is a browser of
+	// another kind, which the note would wrongly say is missing
 	switch {
-	case own, env("WEBDRIVER_URL") != "":
+	case own:
+	case driver == "" && env("WEBDRIVER_URL") != "":
 	case driver == "":
 		complain(stderr, "no browser is set up, so pages are fetched without one. "+
 			"To use one, run the ghcr.io/divbast/chromium image and set CHROMIUM_TOKEN_FILE or CHROMIUM_TOKEN to its token, "+

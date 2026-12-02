@@ -171,7 +171,8 @@ func notify(sigs ...os.Signal) <-chan os.Signal {
 // environment.
 func spawn(mode, dir string) *exec.Cmd {
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestFakeApp$") //nolint:gosec // G204: the test binary itself
-	// exec.Cmd takes the last of two values, so the parent's own go
+	// The fake's own FAKE_ settings, and none the parent has: exec.Cmd
+	// takes the last of two values, and the parent's would come last
 	cmd.Env = []string{"FAKE_MODE=" + mode, "FAKE_DIR=" + dir}
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "FAKE_") {
