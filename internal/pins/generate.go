@@ -105,7 +105,9 @@ const fetchers = 8
 //     Playwright's requirements among them, as PlaywrightAsker gives them,
 //     and one that holds playwright-python's tags to the range upstream's
 //     Dockerfile asks of playwright, as PlaywrightTags says;
-//   - pins.txt, with each pin for Playwright's build alone that
+//   - pins.txt, with each runtime pin that Playwright's pyproject.toml
+//     asks for at another version moved, as FollowPlaywrightRequirements
+//     says, and each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
 //     version, as SetScopeBackends writes it, and each pin for another
 //     package's build alone at the version that package's locked source
@@ -208,6 +210,33 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	}
 	if wheelsErr := CheckCompiledWheels(locked); wheelsErr != nil {
 		return nil, nil, wheelsErr
+	}
+	// A new Playwright can ask for a pyee or greenlet the lock's is not;
+	// its own pull request then moves pins.txt's pin, and the lock is
+	// written again from it
+	pwProject, pwWhere, err := playwrightProjectFile(ctx, src, cf)
+	if err != nil {
+		return nil, nil, err
+	}
+	followed, moves, err := FollowPlaywrightRequirements(ctx, &pypi, pinsIn, pins, pwProject, pwWhere, reqs, locked, DistEnvs(args.PythonFullVersion))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(moves) > 0 {
+		notes = append(notes, moves...)
+		pinsIn = followed
+		if pins, err = ParsePins(bytes.NewReader(pinsIn)); err != nil {
+			return nil, nil, err
+		}
+		if runtime, err = Merge(reqs, pins); err != nil {
+			return nil, nil, err
+		}
+		if locked, err = choose(ctx, &pypi, runtime, ChooseFiles); err != nil {
+			return nil, nil, err
+		}
+		if wheelsErr := CheckCompiledWheels(locked); wheelsErr != nil {
+			return nil, nil, wheelsErr
+		}
 	}
 	// Each build alone takes the backends its own pyproject.toml pins with
 	// ==: Playwright's from its tag, each other package's from its locked

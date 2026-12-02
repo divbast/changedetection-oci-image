@@ -191,11 +191,12 @@ the same machine.
   `PLAYWRIGHT_VERSION` into the Dockerfile's range when it is empty or
   outside it, as below, and fails when pins.txt's
   `opencv-python-headless` is outside its range. Playwright is built from
-  playwright-python's tag, so the tool also checks the lock's pyee and
-  greenlet meet what playwright-python's `pyproject.toml` requires at
-  `PLAYWRIGHT_COMMIT`. Its driver is npm's `playwright-core` at the
-  `driver_version` playwright-python's `setup.py` names, which is not the
-  Python package's own version, checked by the sha512 the tool writes
+  playwright-python's tag, so the tool also holds the lock's pyee and
+  greenlet to what playwright-python's `pyproject.toml` requires at
+  `PLAYWRIGHT_COMMIT`, moving pins.txt's pin when it must, as below. Its
+  driver is npm's `playwright-core` at the `driver_version`
+  playwright-python's `setup.py` names, which is not the Python package's
+  own version, checked by the sha512 the tool writes
 - **Playwright's tags and requirements bound Renovate too.** The image
   builds Playwright from its tag, so no lock holds its metadata:
   `renovate-bounds.json` also holds playwright-python's tags to the range
@@ -214,6 +215,16 @@ the same machine.
   enough, it fails, naming the newest and when it was tagged, so the
   pull request stays red until one is, and goes green once Renovate
   runs it again
+- **A new Playwright moves the pins it needs, in its own pull request.**
+  When the tag a playwright-python pull request moves to requires a pyee
+  or greenlet that pins.txt's runtime pin is not, its post-upgrade run
+  (`FollowPlaywrightRequirements`) moves that pin to the newest final
+  release on PyPI that meets Playwright, upstream and every other
+  package of the lock that asks for it, is not yanked, and was uploaded
+  at least 3 days ago, then writes the locks and the bounds again from
+  it, in the same run. With none old enough, it fails, naming the newest,
+  as above. main's bounds, which hold those pins to the old Playwright,
+  would otherwise keep Renovate from ever proposing the move
 - **Nothing resolves dependencies.** Every package is named in the locks,
   and the build's `pip check` fails on one that is not. A source build's
   own requirements are in its source release alone, so a bound on one is

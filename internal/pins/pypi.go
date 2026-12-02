@@ -87,6 +87,9 @@ type PyPI struct {
 	// Python is the image's Python, major.minor, whose wheels ChooseFiles
 	// takes for a package CompiledWheelReason names.
 	Python string
+	// Now is the clock a release's age is read against: time.Now when
+	// nil.
+	Now func() time.Time
 }
 
 // CompiledWheelReason says why the lock takes PyPI's compiled wheels of
