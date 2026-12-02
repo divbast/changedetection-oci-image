@@ -5,6 +5,7 @@ package acceptance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -176,21 +177,31 @@ type browsing struct {
 }
 
 // browsingSpec is the environment of the app and of the browser, beside
-// what each is always given: the app the token file, unless appEnv sets
-// PLAYWRIGHT_DRIVER_URL, and the browser its token file. appEnv is given
-// the token, for a test that writes the browser's address itself.
+// what each is always given: its token file. ownURL, when set, is given
+// the token, and makes the PLAYWRIGHT_DRIVER_URL the app is given too, as
+// a user who writes the browser's address themselves sets it. It reaches
+// the engine in an env file, so that the token is on no command line.
 type browsingSpec struct {
-	appEnv     func(token string) map[string]string
+	appEnv     map[string]string
 	browserEnv map[string]string
+	ownURL     func(token string) string
 }
 
 // allowBoth is a browsingSpec that lets the app and the browser reach the
 // fakes, with more set on the app.
 func allowBoth(more map[string]string) browsingSpec {
-	return browsingSpec{
-		appEnv:     func(string) map[string]string { return withEnv(more) },
-		browserEnv: map[string]string{allowLocal: "true"},
+	return browsingSpec{appEnv: withEnv(more), browserEnv: map[string]string{allowLocal: "true"}}
+}
+
+// envFile writes a file of tb's own, readable by its owner alone, that
+// sets name to value, for --env-file, and returns the flags that pass it.
+func envFile(tb testing.TB, name, value string) []string {
+	tb.Helper()
+	path := filepath.Join(tb.TempDir(), "app.env")
+	if err := os.WriteFile(path, []byte(name+"="+value+"\n"), 0o600); err != nil {
+		tb.Fatal(err)
 	}
+	return []string{"--env-file", path}
 }
 
 // startBrowsing starts the fakes, the browser and the app, as s says, on
@@ -201,11 +212,15 @@ func startBrowsing(r *redactor, e harness.Engine, image string, s browsingSpec) 
 	f := startFakes(r, e, image, network)
 	token, value := tokenVolume(r, e, image)
 	browser := startBrowser(r, e, network, token, s.browserEnv)
-	env := s.appEnv(value)
-	if _, own := env["PLAYWRIGHT_DRIVER_URL"]; !own {
-		env["CHROMIUM_TOKEN_FILE"] = tokenFile
+	env := map[string]string{"CHROMIUM_TOKEN_FILE": tokenFile}
+	maps.Copy(env, s.appEnv)
+	var extra []string
+	if s.ownURL != nil {
+		extra = envFile(r, "PLAYWRIGHT_DRIVER_URL", s.ownURL(value))
 	}
-	a := startApp(r, e, image, started{Network: network, Env: env, Mounts: []harness.Mount{datastoreVolume(r, e), token}})
+	a := startApp(r, e, image, started{
+		Network: network, Env: env, Mounts: []harness.Mount{datastoreVolume(r, e), token}, Extra: extra,
+	})
 	return &browsing{f: f, browser: browser, a: a, token: value}
 }
 
@@ -237,9 +252,8 @@ func (b *browsing) rendered(r *redactor, name string) {
 	w := b.a.checked(uuid)
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the check works", "", failure(w.LastError))
-	if w.HistoryN > 0 {
-		harness.Contains(r, "the snapshot holds the text the script made", "Rendered by script: one", b.a.latest(uuid))
-	}
+	kept(r, &w)
+	harness.Contains(r, "the snapshot holds the text the script made", "Rendered by script: one", b.a.latest(uuid))
 	harness.LogContains(r, b.f.C, "the fakes served the page", `site "GET /`+name+`" 200`)
 }
 
@@ -279,20 +293,17 @@ const xvfbSeen = "xvfb seen: headless false"
 
 // TestHeadfulFetch gives the app the browser's address itself, in
 // PLAYWRIGHT_DRIVER_URL, with headful=true, as a user does for a site
-// that refuses a browser with no window: PID 1 leaves the address as it
-// is, the browser runs with a window, on an Xvfb, and the fetch works.
+// that refuses a browser with no window, beside the token file, from
+// which PID 1 would make an address without headful=true: PID 1 leaves
+// the user's address as it is, the browser runs with a window, on an
+// Xvfb, and the fetch works.
 func TestHeadfulFetch(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
 	r := redacting(t)
-	b := startBrowsing(r, e, image, browsingSpec{
-		appEnv: func(token string) map[string]string {
-			return withEnv(map[string]string{
-				"PLAYWRIGHT_DRIVER_URL": "ws://" + browserHost + ":3000/?token=" + token + "&headful=true",
-			})
-		},
-		browserEnv: map[string]string{allowLocal: "true"},
-	})
+	s := allowBoth(nil)
+	s.ownURL = func(token string) string { return "ws://" + browserHost + ":3000/?token=" + token + "&headful=true" }
+	b := startBrowsing(r, e, image, s)
 	b.f.put(r, "window.html", scriptPage("with a window"))
 
 	type watched struct {
@@ -307,14 +318,23 @@ func TestHeadfulFetch(t *testing.T) {
 		}
 		done <- watched{strings.TrimSpace(string(res.Stdout)), err}
 	}()
+	err := harness.Poll(r.Context(), checkWithin, 100*time.Millisecond, func(ctx context.Context) error {
+		res, xerr := b.browser.Exec(ctx, nil, harness.AppProbePath, "watching")
+		if xerr == nil && res.Code != 0 {
+			xerr = errors.New(strings.TrimSpace(string(res.Stderr)))
+		}
+		return harness.NotYet(xerr)
+	})
+	if err != nil {
+		r.Fatalf("the watch on the browser's processes never started: %v", err)
+	}
 	uuid := b.a.addWatch(siteURL("window.html"), inBrowser)
 	w := b.a.checked(uuid)
 	seen := <-done
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the check works", "", failure(w.LastError))
-	if w.HistoryN > 0 {
-		harness.Contains(r, "the snapshot holds the text the script made", "Rendered by script: with a window", b.a.latest(uuid))
-	}
+	kept(r, &w)
+	harness.Contains(r, "the snapshot holds the text the script made", "Rendered by script: with a window", b.a.latest(uuid))
 	harness.Equal(checks, "the browser ran with a window, beside an Xvfb", xvfbSeen, seen.out)
 	harness.Equal(checks, "the watch on the browser's processes ended", "", errString(seen.err))
 }
@@ -335,9 +355,7 @@ func TestLocalPageNeedsBothVariables(t *testing.T) {
 		t.Parallel()
 		e, image := underTest(t)
 		r := redacting(t)
-		b := startBrowsing(r, e, image, browsingSpec{
-			appEnv: func(string) map[string]string { return withEnv(nil) },
-		})
+		b := startBrowsing(r, e, image, browsingSpec{appEnv: withEnv(nil)})
 		b.f.put(r, "local.html", scriptPage("local"))
 		uuid := b.a.addWatch(siteURL("local.html"), inBrowser)
 		w := b.a.checked(uuid)

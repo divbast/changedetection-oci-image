@@ -41,9 +41,8 @@ func TestBrowserSteps(t *testing.T) {
 	w := b.a.checked(uuid)
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the check works", "", failure(w.LastError))
-	if w.HistoryN > 0 {
-		text := b.a.latest(uuid)
-		harness.Contains(r, "the snapshot holds what the steps made the page say", "Steps ran for divbast-steps", text)
-		harness.Lacks(r, "the snapshot is of the page after the steps", "No steps yet", text)
-	}
+	kept(r, &w)
+	text := b.a.latest(uuid)
+	harness.Contains(r, "the snapshot holds what the steps made the page say", "Steps ran for divbast-steps", text)
+	harness.Lacks(r, "the snapshot is of the page after the steps", "No steps yet", text)
 }

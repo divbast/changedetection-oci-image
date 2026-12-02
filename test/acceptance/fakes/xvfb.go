@@ -16,6 +16,10 @@ import (
 // procDir is where the kernel lists the container's processes.
 const procDir = "/proc"
 
+// watchingFile is what watchXvfb writes once it watches, and before its
+// first look, so a test knows it can start the browser.
+const watchingFile = "/tmp/fakes-xvfb-watching"
+
 // xvfbEvery is how often watchXvfb looks: a fetch keeps its browser for a
 // few seconds, so a look every 20 ms cannot miss it.
 const xvfbEvery = 20 * time.Millisecond
@@ -37,6 +41,9 @@ func watchXvfb(seconds string) error {
 		return fmt.Errorf("xvfb: %q is not a whole number of seconds", seconds)
 	}
 	deadline := time.Now().Add(time.Duration(n) * time.Second)
+	if err = os.WriteFile(watchingFile, nil, 0o600); err != nil {
+		return fmt.Errorf("xvfb: %w", err)
+	}
 	for time.Now().Before(deadline) {
 		s := look(procDir)
 		if s.xvfb && len(s.browsers) > 0 {
@@ -46,6 +53,15 @@ func watchXvfb(seconds string) error {
 		time.Sleep(xvfbEvery)
 	}
 	return fmt.Errorf("xvfb: no Xvfb ran beside a browser within %s", seconds+"s")
+}
+
+// watching reports, with its error, whether watchXvfb has started to
+// watch.
+func watching() error {
+	if _, err := os.Stat(watchingFile); err != nil {
+		return fmt.Errorf("xvfb: not watching yet: %w", err)
+	}
+	return nil
 }
 
 // look lists the processes under root, as the kernel's /proc lays them

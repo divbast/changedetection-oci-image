@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -14,7 +15,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/divbast/ci/harness"
 )
@@ -39,6 +42,13 @@ const (
 // clashLine is the recipe's refusal of a package the image already has.
 const clashLine = "ERROR: the plugins need other versions of packages the image already has, " +
 	"which Python would not load: pluggy. Choose plugin versions that work with the image's own packages."
+
+// What pip prints when plugins.txt names a file with no hash, and one
+// whose hash differs from the file's, in hash-checking mode.
+const (
+	noHashLine    = "ERROR: Hashes are required in --require-hashes mode, but they are missing from some requirements. Here is a list of those requirements along with the hashes their downloaded archives actually had. Add lines like these to your requirements files to prevent tampering. (If you did not enable --require-hashes manually, note that it turns on automatically when any package has a hash.)"
+	wrongHashLine = "THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you have updated the package versions, please update the hashes. Otherwise, examine the package contents carefully; someone may have tampered with them."
+)
 
 // pythonDev returns the Python -dev image the image's label names, as the
 // README has a user read it.
@@ -132,13 +142,62 @@ func recipeContext(tb testing.TB, built string, wheels ...string) string {
 	return filepath.Join(dir, "Containerfile")
 }
 
-// buildShowing builds containerfile with args, as Engine.Build does but
-// printing each step's output, which Engine.Build's quiet build leaves out,
-// for a build that must fail to say why; it tags nothing, and returns
-// what the engine printed and its error.
+// storeLockFile is the file divbast/ci's harness flocks around every
+// image build and removal in Podman's store, shared for a build and
+// exclusive for a removal, in every process of this user on the host: the
+// harness's storeFile, which it does not export. A removal forces out the
+// parents it leaves dangling, and with them a build that is reading one,
+// as a cached step, so a build here must hold the file as the harness's
+// builds do.
+func storeLockFile() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, fmt.Sprintf("divbast-harness-podman-store-%d.lock", os.Getuid()))
+}
+
+// storeEvery is how often holdStore looks again, as the harness does.
+const storeEvery = 50 * time.Millisecond
+
+// holdStore takes, on Podman, a shared hold of storeLockFile, as
+// [harness.Engine.Build] does, waiting while a removal holds it, and
+// returns what releases it and how long it waited. Docker needs none.
+func holdStore(tb testing.TB, e harness.Engine) (release func(), waited time.Duration) {
+	tb.Helper()
+	if e.Name() != "podman" {
+		return func() {}, 0
+	}
+	start := time.Now()
+	f, err := os.OpenFile(storeLockFile(), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+		if err == nil {
+			// Closing the file releases the lock
+			return func() { _ = f.Close() }, time.Since(start)
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			_ = f.Close()
+			tb.Fatalf("holding %s: %v", storeLockFile(), err)
+		}
+		if err = harness.Pause(tb.Context(), storeEvery); err != nil {
+			_ = f.Close()
+			tb.Fatalf("waiting for %s: %v", storeLockFile(), err)
+		}
+	}
+}
+
+// buildShowing builds containerfile with args, as [harness.Engine.Build]
+// does, labelled as the harness labels what it makes and under the same
+// hold of Podman's store, but printing each step's output, which that
+// quiet build leaves out, for a build that must fail to say why. It tags
+// nothing, and returns what the engine printed and its error.
 func buildShowing(tb testing.TB, e harness.Engine, containerfile string, args map[string]string) (string, error) {
 	tb.Helper()
-	argv := []string{"build", "-f", containerfile}
+	argv := []string{"build", "--label", e.Label(), "-f", containerfile}
 	if e.Name() == "docker" {
 		argv = append(argv, "--progress", "plain")
 	} else {
@@ -148,8 +207,36 @@ func buildShowing(tb testing.TB, e harness.Engine, containerfile string, args ma
 		argv = append(argv, "--build-arg", k+"="+args[k])
 	}
 	argv = append(argv, filepath.Dir(containerfile))
+	release, waited := holdStore(tb, e)
+	defer release()
+	tb.Logf("the build waited %s for Podman's store", waited.Round(time.Millisecond))
 	out, err := exec.CommandContext(tb.Context(), e.Name(), argv...).CombinedOutput() //nolint:gosec // G204: the engine is the harness's own, the rest the test's
 	return string(out), err
+}
+
+// refusedBuild builds the recipe in the folder containerfile names, which
+// must fail, and checks a line of what it printed ends with want.
+func refusedBuild(r *redactor, e harness.Engine, containerfile string, args map[string]string, what, want string) {
+	r.Helper()
+	out, err := buildShowing(r, e, containerfile, args)
+	checks := harness.NewChecks(r)
+	checks.True("the build fails", err != nil, "")
+	checks.True(what, slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
+		return strings.HasSuffix(strings.TrimSpace(l), want)
+	}), harness.Clip(out))
+}
+
+// rewriteList replaces the plugins.txt beside containerfile with list.
+func rewriteList(tb testing.TB, containerfile, list string) {
+	tb.Helper()
+	dir, err := os.OpenRoot(filepath.Dir(containerfile))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }() // the write is checked
+	if err = dir.WriteFile("plugins.txt", []byte(list), 0o644); err != nil {
+		tb.Fatal(err)
+	}
 }
 
 // pluginsCode is Python that prints, as JSON, what /opt/plugins holds.
@@ -161,8 +248,10 @@ json.dump(sorted(os.listdir("/opt/plugins")), sys.stdout)
 // image under test, in the -dev image its label names. With the fixture
 // plugin, the new image holds the plugin and not pluggy, which it needs
 // and the image already has; the app starts, and the plugin's hook writes
-// its line beside each watch. With a package beside it that is named as
-// one the image has, at another version, the build stops, saying which.
+// its line beside each watch. The build stops, saying why, with a package
+// beside it named as one the image has, at another version; with the
+// plugin listed with no hash; and with the plugin under a hash that is
+// not its own.
 func TestPluginRecipe(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
@@ -193,11 +282,20 @@ func TestPluginRecipe(t *testing.T) {
 	t.Run("refuses a package the image has", func(t *testing.T) {
 		t.Parallel()
 		r := redacting(t)
-		out, err := buildShowing(r, e, recipeContext(r, built, fixturePlugin, clashWheel), args)
-		checks := harness.NewChecks(r)
-		checks.True("the build fails", err != nil, "")
-		checks.True("it says which package, and what to do", slices.ContainsFunc(
-			strings.Split(out, "\n"), func(l string) bool { return strings.HasSuffix(strings.TrimSpace(l), clashLine) },
-		), harness.Clip(out))
+		refusedBuild(r, e, recipeContext(r, built, fixturePlugin, clashWheel), args, "it says which package, and what to do", clashLine)
+	})
+	t.Run("refuses a package with no hash", func(t *testing.T) {
+		t.Parallel()
+		r := redacting(t)
+		containerfile := recipeContext(r, built, fixturePlugin)
+		rewriteList(r, containerfile, "./"+fixturePlugin+"\n")
+		refusedBuild(r, e, containerfile, args, "pip asks for its hash", noHashLine)
+	})
+	t.Run("refuses a package whose hash differs", func(t *testing.T) {
+		t.Parallel()
+		r := redacting(t)
+		containerfile := recipeContext(r, built, fixturePlugin)
+		rewriteList(r, containerfile, "./"+fixturePlugin+" --hash=sha256:"+strings.Repeat("0", 64)+"\n")
+		refusedBuild(r, e, containerfile, args, "pip says the hash differs", wrongHashLine)
 	})
 }

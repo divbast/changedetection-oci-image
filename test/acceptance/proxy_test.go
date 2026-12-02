@@ -14,6 +14,10 @@ import (
 // watch names to fetch through it.
 const proxyKey = "fixture"
 
+// proxyPort is the fakes' forward proxy's, as test/acceptance/fakes
+// serves it.
+const proxyPort = 3128
+
 // proxiesCode is Python that writes the app's proxies.json, which the app
 // reads at every check, naming the fakes' forward proxy sys.argv[1], as a
 // user lists their proxies.
@@ -39,15 +43,11 @@ func proxied(t *testing.T, env map[string]string) {
 	w := b.a.checked(uuid)
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the check works", "", failure(w.LastError))
-	if w.HistoryN > 0 {
-		harness.Contains(r, "the snapshot is the proxy's answer", fmt.Sprintf("Answered by the fixture proxy for %s:%d/proxied.html", siteHost, sitePort), b.a.latest(uuid))
-	}
+	kept(r, &w)
+	harness.Contains(r, "the snapshot is the proxy's answer", fmt.Sprintf("Answered by the fixture proxy for %s:%d/proxied.html", siteHost, sitePort), b.a.latest(uuid))
 	harness.LogContains(r, b.f.C, "the proxy was asked for the page", fmt.Sprintf(`proxy "GET %s:%d/proxied.html"`, siteHost, sitePort))
 	harness.LogLacks(r, b.f.C, "the site was never asked for it", `site "GET /proxied.html"`)
 }
-
-// proxyPort is the fakes' forward proxy's.
-const proxyPort = 3128
 
 // TestPerWatchProxyPlaywright fetches through a watch's own proxy with
 // Playwright, which gives the browser the proxy for that fetch's browser

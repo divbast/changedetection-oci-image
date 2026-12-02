@@ -1,11 +1,13 @@
+# check=skip=InvalidDefaultArgInFrom
 # SPDX-License-Identifier: BSD-2-Clause
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 # Adds changedetection.io plugins to the image, in a new image of your own.
-# Put this file in a folder with plugins.txt, which lists every package to
+# Put this file in a folder with plugins.txt, which lists the packages to
 # install: each pinned with ==, or a wheel or source release in this
-# folder, and each with its --hash=sha256:, as pip's hash-checking mode
-# asks. Then build it, with PYTHON_DEV_IMAGE read from the image's label:
+# folder, and each with its --hash=sha256:. pip installs nothing whose
+# hash it was not given, and nothing whose hash differs. Then build it,
+# with PYTHON_DEV_IMAGE read from the image's label:
 #
 #   docker build -f Containerfile \
 #     --build-arg PYTHON_DEV_IMAGE="$(docker image inspect --format \
@@ -19,10 +21,14 @@
 # image's own packages: a package the image already has is left as it is,
 # and only what the image lacks is installed. A plugin that needs another
 # version of a package the image has stops the build, because Python would
-# load the image's version, not the plugin's. pip builds a source release
-# here, so its build code runs during the build, with the network on; a
-# wheel runs no code. The plugins go to /opt/plugins, which the image's
-# Python reads after its own packages.
+# load the image's version, not the plugin's. The plugins go to
+# /opt/plugins, which the image's Python reads after its own packages.
+#
+# A wheel installs as it is. A source release is built here, and that
+# takes more than its own hash covers: pip first fetches the release's
+# build tools, such as setuptools, from PyPI, without checking any hash,
+# and then runs the release's build code, during the build, with the
+# network on.
 ARG CHANGEDETECTION_IMAGE=ghcr.io/divbast/changedetection:latest
 ARG PYTHON_DEV_IMAGE
 

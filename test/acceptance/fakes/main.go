@@ -34,7 +34,9 @@
 // its processes for up to that many seconds for an Xvfb, which the image
 // starts only for a browser with a window, and a browser beside it. It
 // prints what it saw of the browser's command line, `xvfb seen: headless
-// <true|false>`, and exits 0, or exits 1 when it saw none.
+// <true|false>`, and exits 0, or exits 1 when it saw none. It first
+// writes a file, before it looks, and `fakes watching` exits 0 once that
+// file is there, so a test starts the browser only once it is watched.
 package main
 
 import (
@@ -92,8 +94,10 @@ func main() {
 		err = put(siteDir, os.Args[2], io.LimitReader(os.Stdin, bodyLimit))
 	case len(os.Args) == 3 && os.Args[1] == "xvfb":
 		err = watchXvfb(os.Args[2])
+	case len(os.Args) == 2 && os.Args[1] == "watching":
+		err = watching()
 	default:
-		err = errors.New("usage: fakes | fakes put <name> | fakes xvfb <seconds>")
+		err = errors.New("usage: fakes | fakes put <name> | fakes xvfb <seconds> | fakes watching")
 	}
 	if err != nil {
 		log.Fatal("fakes: ", err)

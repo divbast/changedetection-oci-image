@@ -182,12 +182,14 @@ type app struct {
 }
 
 // started is how a test starts the app: on Network, a new network with
-// no route out when it is empty, with Env, and with Mounts, a new
-// /datastore volume when it is empty.
+// no route out when it is empty, with Env, with Mounts, a new /datastore
+// volume when it is empty, and with Extra, the engine's flags beside the
+// suite's own.
 type started struct {
 	Network string
 	Env     map[string]string
 	Mounts  []harness.Mount
+	Extra   []string
 }
 
 // startApp starts the app from image as s says, waits until the shipped
@@ -202,6 +204,7 @@ func startApp(r *redactor, e harness.Engine, image string, s started) *app {
 		s.Mounts = []harness.Mount{datastoreVolume(r, e)}
 	}
 	spec := appSpec(e, image, s.Network, s.Env, s.Mounts...)
+	spec.Extra = append(spec.Extra, s.Extra...)
 	c, err := e.Start(r.Context(), r, &spec)
 	if err != nil {
 		r.Fatal(err)
@@ -586,6 +589,16 @@ func (a *app) untilWatch(uuid, what string, done func(watch) bool) watch {
 func (a *app) snapshots(uuid string, n int) watch {
 	a.r.Helper()
 	return a.untilWatch(uuid, fmt.Sprintf("had %d snapshots", n), func(w watch) bool { return w.HistoryN >= n })
+}
+
+// kept fails the test unless the check w reports kept a snapshot: a check
+// can end with no error and no snapshot, and every test that reads what a
+// check saw must first know there is something to read.
+func kept(r *redactor, w *watch) {
+	r.Helper()
+	if w.HistoryN < 1 {
+		r.Fatalf("the check kept no snapshot: %d checks ended, error %v", w.CheckCount, w.LastError)
+	}
 }
 
 // checked waits until a check of the watch uuid has ended, its results

@@ -126,9 +126,8 @@ func TestFullPageScreenshot(t *testing.T) {
 	w := b.a.checked(uuid)
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the check works", "", failure(w.LastError))
-	if w.HistoryN > 0 {
-		harness.Contains(r, "the snapshot reaches the page's foot", bottomText, b.a.latest(uuid))
-	}
+	kept(r, &w)
+	harness.Contains(r, "the snapshot reaches the page's foot", bottomText, b.a.latest(uuid))
 	width, height := screenshotSize(r, b.a, uuid)
 	checks.True("the screenshot is wider than the box", width > boxLeft+boxWidth, strconv.Itoa(width))
 	checks.True(fmt.Sprintf("the screenshot is the whole page, %d pixels tall at least", pageHeight),
