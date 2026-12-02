@@ -39,7 +39,7 @@ FROM ${RUNTIME_IMAGE} AS runtime
 # give. The image has no gzip, so Node's own zlib unpacks it for tar. An
 # app's own scripts may run pnpm by name, so /usr/local/bin/pnpm links to
 # it, which its first line runs with node.
-FROM dhi.io/node:22.23.5-debian13-dev@sha256:1882aad19de07f1ea983f6a2eb78f75d39c1d3e40a2fc2a1dada4da373e19ece AS toolchain
+FROM dhi.io/node:22.23.5-debian13-dev@sha256:8548bfcd92c8f7182b49214e74847a9182e253e98cd987a32934554a48cd84be AS toolchain
 ARG PNPM_VERSION
 ARG PNPM_SHA512
 ADD https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz /tmp/pnpm.tgz
