@@ -103,19 +103,20 @@ func run() error {
 	l := log.Default()
 	mux, version := siteHandler(site, l), versionHandler(l)
 
-	errs := make(chan error, 2)
-	go func() { errs <- serve(sitePort, mux, nil) }()
-	go func() {
-		config := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
-		errs <- serve(httpsPort, version, config)
-	}()
-	// A listener that failed to open says so at once
-	select {
-	case err = <-errs:
+	siteLn, err := listen(sitePort)
+	if err != nil {
 		return err
-	case <-time.After(time.Second):
 	}
+	versionLn, err := listen(httpsPort)
+	if err != nil {
+		return err
+	}
+	config := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	// Both listen now, so the ready line is true when it is printed
 	log.Print(readyLine)
+	errs := make(chan error, 2)
+	go func() { errs <- serve(siteLn, mux) }()
+	go func() { errs <- serve(tls.NewListener(versionLn, config), version) }()
 	return <-errs
 }
 
@@ -141,16 +142,13 @@ func versionHandler(l *log.Logger) http.Handler {
 	return mux
 }
 
-// serve serves h on port, on every address, over TLS with config when it
-// is not nil.
-func serve(port int, h http.Handler, config *tls.Config) error {
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		return err
-	}
-	if config != nil {
-		ln = tls.NewListener(ln, config)
-	}
+// listen listens on port, on every address.
+func listen(port int) (net.Listener, error) {
+	return (&net.ListenConfig{}).Listen(context.Background(), "tcp", fmt.Sprintf(":%d", port))
+}
+
+// serve serves h on ln until it fails.
+func serve(ln net.Listener, h http.Handler) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	return srv.Serve(ln)
 }

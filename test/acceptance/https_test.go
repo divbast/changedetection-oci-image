@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,6 +79,11 @@ const servedCertCode = `import ssl, sys
 sys.stdout.write(ssl.get_server_certificate(("127.0.0.1", int(sys.argv[1]))))
 `
 
+// hungUp matches Python's words for a server that closed or reset the
+// connection without an HTTP answer, as a TLS server does to a request in
+// plain HTTP.
+var hungUp = regexp.MustCompile(`RemoteDisconnected|ConnectionResetError|Connection reset|BadStatusLine`)
+
 // der is the first certificate in pemText, in DER, and nil when there is
 // none.
 func der(pemText []byte) []byte {
@@ -120,7 +126,8 @@ func TestHTTPSOwnCert(t *testing.T) {
 	checks.True("GET "+healthPath+" over HTTPS answers 200", err == nil && got.Status == http.StatusOK,
 		fmt.Sprintf("%d %v", got.Status, err))
 	_, err = inHTTP(r.Context(), a.C, http.MethodGet, loopbackOrigin+healthPath, nil, nil)
-	checks.True("plain HTTP on 5000 gets no answer", err != nil, "")
+	checks.True("plain HTTP on 5000 gets no answer: the server hangs up on it", err != nil && hungUp.MatchString(err.Error()),
+		errString(err))
 	err = a.C.EngineHealthy(r.Context(), startPeriod)
 	checks.True(e.Name()+" reports the container healthy", err == nil, errString(err))
 }
@@ -192,7 +199,7 @@ json.dump(out, sys.stdout)
 `
 
 // TestIPv4AndIPv6 starts the app on a network that gives it both an IPv4
-// and an IPv6 address (C17): a client in another container reaches 5000
+// and an IPv6 address: a client in another container reaches 5000
 // at each of them, since the app listens on ::, which takes both.
 func TestIPv4AndIPv6(t *testing.T) {
 	t.Parallel()

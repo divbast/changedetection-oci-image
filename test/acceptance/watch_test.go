@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"html"
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/divbast/ci/harness"
@@ -32,6 +34,10 @@ func htmlPage(text string) []byte {
 	return fmt.Appendf(nil, "<!doctype html><html><head><title>Divbast fixture</title></head><body><p>%s</p></body></html>\n",
 		html.EscapeString(text))
 }
+
+// insertedTwo matches the new word as the notification's coloured diff
+// marks an insertion.
+var insertedTwo = regexp.MustCompile(`role="insertion"[^>]*>two<`)
 
 // TestPlainWatchNotifies watches a page of the fakes' site, as a user
 // does with no browser, with an Apprise json:// notification to the
@@ -58,7 +64,8 @@ func TestPlainWatchNotifies(t *testing.T) {
 	harness.Contains(r, "the newest snapshot holds the new text", "version two", a.latest(uuid))
 	n := f.notified(r, siteURL("page.html")+" had a change")
 	harness.Contains(r, "the notification's title names the page", siteURL("page.html"), n.Title)
-	harness.Contains(r, "its message shows the new text", "two", n.Message)
+	checks.True("its message shows the change from one to two, marked as the diff marks it",
+		insertedTwo.MatchString(n.Message) && strings.Contains(n.Message, "Divbast fixture, version"), n.Message)
 }
 
 // harCode is Python that prints, as JSON, the URL of every request the

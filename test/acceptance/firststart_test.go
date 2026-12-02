@@ -124,7 +124,7 @@ if sys.argv[1] == "entry":
 `
 
 // TestUpstreamDatastoreRefused starts the image on a datastore that
-// changedetection.io's own image left, owned by root (Review Focus 4):
+// changedetection.io's own image left, owned by root:
 // PID 1 refuses to start the app with its one line naming the chown that
 // fixes it, and nothing in the datastore changes. Then on one where only
 // an entry in it is root's: the line names that entry.
@@ -196,6 +196,11 @@ func envIn(tb testing.TB, a *app, name string) string {
 	return out
 }
 
+// exampleFetch is the line the fakes print for the example watch upstream
+// adds to every new datastore, which fetches changedetection.io's
+// changelog.
+const exampleFetch = versionHost + ` unanswered "GET /CHANGELOG.txt"`
+
 // isVersionCheck is a line the fakes print for a version check sent to
 // changedetection.io's own server.
 func isVersionCheck(l string) bool {
@@ -215,10 +220,16 @@ func TestVersionCheckOff(t *testing.T) {
 	r := redacting(t)
 	network := isolated(r, e)
 	f := startFakes(r, e, image, network)
-	a := startApp(r, e, image, started{Network: network})
+	// allowFakes lets the example watch fetch from the fakes, which the
+	// check below stands on; the version check never asks it
+	a := startApp(r, e, image, started{Network: network, Env: allowFakes})
 	checks := harness.NewChecks(r)
 	harness.Equal(checks, "the image sets DISABLE_VERSION_CHECK", "true", envIn(r, a, "DISABLE_VERSION_CHECK"))
 
+	// The example watch's fetch shows this app reaches these fakes as
+	// changedetection.io, so the silence below is no unread log
+	_, err := untilLogged(r.Context(), f.C, versionWindow, func(l string) bool { return l == exampleFetch })
+	checks.True("the fakes saw the example watch fetch "+exampleFetch, err == nil, errString(err))
 	line, err := untilLogged(r.Context(), f.C, versionWindow, isVersionCheck)
 	checks.True("the app sends no version check within "+versionWindow.String()+" of being healthy", err != nil, line)
 }
@@ -232,7 +243,7 @@ func TestVersionCheckOn(t *testing.T) {
 	r := redacting(t)
 	network := isolated(r, e)
 	f := startFakes(r, e, image, network)
-	startApp(r, e, image, started{Network: network, Env: map[string]string{"DISABLE_VERSION_CHECK": "false"}})
+	startApp(r, e, image, started{Network: network, Env: withEnv(map[string]string{"DISABLE_VERSION_CHECK": "false"})})
 
 	want := "check-ver version=" + strconv.Quote(containerfileArg(r, "CHANGEDETECTION_VERSION"))
 	line, err := untilLogged(r.Context(), f.C, versionWindow, func(l string) bool { return strings.HasPrefix(l, "check-ver ") })

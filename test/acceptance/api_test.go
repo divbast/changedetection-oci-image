@@ -4,8 +4,6 @@
 package acceptance
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -20,11 +18,7 @@ import (
 // secret returns a new random secret, which r hides from then on.
 func secret(r *redactor) string {
 	r.Helper()
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		r.Fatal(err)
-	}
-	s := hex.EncodeToString(b)
+	s := randomHex(r, 16)
 	r.hide(s)
 	return s
 }

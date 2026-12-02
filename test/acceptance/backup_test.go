@@ -52,9 +52,8 @@ func (a *app) multipartForm(path, csrfFrom string, fields map[string]string, fil
 
 // listed is what the API's list of watches says of each, by UUID.
 type listed map[string]struct {
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	LastChecked int64  `json:"last_checked"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
 }
 
 // watches returns the API's list of watches in a.
@@ -73,33 +72,6 @@ func (a *app) watchesUnder(ctx context.Context) (listed, error) {
 	var l listed
 	_, err := a.call(ctx, http.MethodGet, "/api/v1/watch", nil, http.StatusOK, &l)
 	return l, err
-}
-
-// idle waits until the app in a has checked every watch it has once, the
-// example watches a new datastore starts with among them, so that no
-// check is running when a test stops it.
-func (a *app) idle() {
-	a.r.Helper()
-	var waiting []string
-	err := harness.Poll(a.r.Context(), checkWithin, healthEvery, func(ctx context.Context) error {
-		l, lerr := a.watchesUnder(ctx)
-		if lerr != nil {
-			return lerr
-		}
-		waiting = waiting[:0]
-		for _, w := range l {
-			if w.LastChecked == 0 {
-				waiting = append(waiting, w.URL)
-			}
-		}
-		if len(waiting) > 0 {
-			return harness.NotYet(errors.New("not every watch is checked"))
-		}
-		return nil
-	})
-	if err != nil {
-		a.r.Fatalf("the app had not checked %s within %s", strings.Join(waiting, ", "), checkWithin)
-	}
 }
 
 // backupWithin bounds the wait for a backup, or a restore, the app runs

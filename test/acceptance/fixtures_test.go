@@ -28,8 +28,8 @@ import (
 // What the image's contract says of every container here.
 const (
 	// tmpfsSize is the size of /tmp every container here runs with. It is
-	// the template's, until Task 20 measures what the app needs there
-	// and puts the contract's size to the user.
+	// still the template's: what the app needs there is yet to be
+	// measured, and the contract's size set from that.
 	tmpfsSize = "16m"
 	// appPort serves changedetection.io's pages, its API and /mcp/v1.
 	appPort = 5000
@@ -480,9 +480,15 @@ func (a *app) call(ctx context.Context, method, path string, body any, want int,
 
 // watch is what the API says of one watch.
 type watch struct {
-	URL         string `json:"url"`
-	Title       string `json:"title"`
-	LastChecked int64  `json:"last_checked"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	// LastChecked is when the last check began: the app writes it before
+	// it fetches, so it says nothing of whether the check has ended.
+	LastChecked int64 `json:"last_checked"`
+	// CheckCount is how many checks have ended: the app adds one once the
+	// fetch, the processor and its results are done, whether the check
+	// worked or not, so a test waits on it, never on LastChecked.
+	CheckCount int `json:"check_count"`
 	// LastError is false when the last check worked, and what went wrong
 	// otherwise.
 	LastError any    `json:"last_error"`
@@ -552,8 +558,8 @@ func (a *app) untilWatch(uuid, what string, done func(watch) bool) watch {
 		return harness.NotYet(errors.New("not yet"))
 	})
 	if err != nil {
-		a.r.Fatalf("watch %s never %s within %s: last check %d, error %v, %d snapshots",
-			uuid, what, checkWithin, w.LastChecked, w.LastError, w.HistoryN)
+		a.r.Fatalf("watch %s never %s within %s: %d checks ended, the last begun at %d, error %v, %d snapshots",
+			uuid, what, checkWithin, w.CheckCount, w.LastChecked, w.LastError, w.HistoryN)
 	}
 	return w
 }
@@ -565,11 +571,63 @@ func (a *app) snapshots(uuid string, n int) watch {
 	return a.untilWatch(uuid, fmt.Sprintf("had %d snapshots", n), func(w watch) bool { return w.HistoryN >= n })
 }
 
-// checked waits until the app has checked the watch uuid once, and
-// returns what the API then says of it.
+// checked waits until a check of the watch uuid has ended, its results
+// stored, and returns what the API then says of it.
 func (a *app) checked(uuid string) watch {
 	a.r.Helper()
-	return a.untilWatch(uuid, "was checked", func(w watch) bool { return w.LastChecked > 0 })
+	return a.untilWatch(uuid, "ended a check", func(w watch) bool { return w.CheckCount >= 1 })
+}
+
+// running is what the API's system information says of the app's checks
+// now.
+type running struct {
+	// CheckingNow is each watch a worker holds, from when it takes it off
+	// the queue until every step of its check, the clean-up included, is
+	// done.
+	CheckingNow []struct {
+		URL string `json:"url"`
+	} `json:"checking_now"`
+	QueueSize int `json:"queue_size"`
+}
+
+// idle waits until the app in a has ended a check of every watch it has,
+// the example watches a new datastore starts with among them, and no
+// watch is queued or being checked, so that no fetch is in flight when a
+// test stops it.
+func (a *app) idle() {
+	a.r.Helper()
+	var why string
+	err := harness.Poll(a.r.Context(), checkWithin, healthEvery, func(ctx context.Context) error {
+		l, err := a.watchesUnder(ctx)
+		if err != nil {
+			return err
+		}
+		var waiting []string
+		for uuid := range l {
+			w, werr := a.watchUnder(ctx, uuid)
+			if werr != nil {
+				return werr
+			}
+			if w.CheckCount == 0 {
+				waiting = append(waiting, w.URL)
+			}
+		}
+		var now running
+		if _, err = a.call(ctx, http.MethodGet, "/api/v1/systeminfo", nil, http.StatusOK, &now); err != nil {
+			return err
+		}
+		for _, c := range now.CheckingNow {
+			waiting = append(waiting, c.URL+" (being checked)")
+		}
+		if len(waiting) > 0 || now.QueueSize > 0 {
+			why = fmt.Sprintf("%s waiting, %d queued", strings.Join(waiting, ", "), now.QueueSize)
+			return harness.NotYet(errors.New(why))
+		}
+		return nil
+	})
+	if err != nil {
+		a.r.Fatalf("the app was not idle within %s: %s", checkWithin, why)
+	}
 }
 
 // recheck asks the app in a to check the watch uuid again now.

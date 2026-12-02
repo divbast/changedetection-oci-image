@@ -116,10 +116,10 @@ func startOldTLS(r *redactor, e harness.Engine, image, network string) *harness.
 const dhTooSmall = "dh key too small"
 
 // TestOldCiphersFail watches a site that offers only a cipher suite
-// below OpenSSL's default security level (C4): the image keeps that
-// level, so the check fails, and the watch list shows why. The same site,
-// with the same suite over a group that meets the level, is fetched, so
-// the level alone makes the difference.
+// below OpenSSL's default security level: the image keeps that level,
+// so the check fails, and the watch list shows why. The same site, with
+// the same suite over a group that meets the level, is fetched, so the
+// level alone makes the difference.
 func TestOldCiphersFail(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
@@ -140,7 +140,7 @@ func TestOldCiphersFail(t *testing.T) {
 	harness.Equal(checks, "the site over a group that meets the level is fetched", "", failure(s.LastError))
 	harness.Contains(r, "its snapshot holds the page", fmt.Sprintf("over TLS on %d", strongTLSPort), a.latest(strong))
 
-	w := a.untilWatch(weak, "failed", func(w watch) bool { return failure(w.LastError) != "" })
+	w := a.untilWatch(weak, "ended a check that failed", func(w watch) bool { return w.CheckCount >= 1 && failure(w.LastError) != "" })
 	checks.True("the check of the site below the level fails with OpenSSL's reason",
 		strings.Contains(strings.ToLower(failure(w.LastError)), dhTooSmall), failure(w.LastError))
 	harness.Equal(checks, "it keeps no snapshot", 0, w.HistoryN)
