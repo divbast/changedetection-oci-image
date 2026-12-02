@@ -1,170 +1,697 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause -->
 <!-- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> -->
 
-# oci-image-template
+# changedetection-oci-image
 
-A minimal working divbast app: one page, served by a stdlib Go server, in
-an image that runs at zero Linux capabilities, with no new privileges, on a
-read-only root filesystem as a non-root user. It goes through divbast/ci's shared pipeline exactly as
-a real app does: lint, a build for amd64 and arm64, the confinement
-contract and its own acceptance suite under Docker and rootless Podman, a
-vulnerability scan, and a daily rehearsed publish.
+[changedetection.io](https://github.com/dgtlmoon/changedetection.io)
+watches web pages for changes and tells you when they change. This
+repository puts it in a container image that runs with no Linux
+capabilities, no new privileges, a read-only root filesystem and a
+non-root user, with no shell and no package manager.
 
-Every new divbast image repository starts as a copy of this one, whatever
-its app is written in. A Go app keeps the Go core. A PHP app served by
-FrankenPHP moves the PHP layer, `layers/php`, into place: the same page as
-a FrankenPHP app, linted here but not built. A .NET app moves the .NET
-layer, `layers/dotnet`, into place: the same page again, from ASP.NET Core,
-also linted here but not built. A Python app moves the Python layer,
-`layers/python`, into place: the same page from Python's standard
-library, linted here and not built either. A Node app moves the Node
-layer, `layers/node`, into place: the same page from Node's standard
-library, run by a Go PID 1, and likewise linted but not built.
-[Making a new app](#making-a-new-app) lists what to change, in order.
-
-Its publish job rehearses: it runs every step of a real publish against a
-registry it starts inside the job, so nothing reaches ghcr.io and there is
-no image to pull. [Publishing](#publishing) says how.
-
-## Base
-
-The image is one static Go binary, `/usr/local/bin/template`, on
-[distroless](https://github.com/GoogleContainerTools/distroless)'s
-`static-debian13`, which holds nothing else but CA certificates, time zones
-and the `nonroot` user. The binary is built in a `golang` stage, at the
-newest stable Go, with the standard library alone. Both images are pinned by
-digest, and CI builds nothing until it has checked that the distroless
-project signed the runtime's digest.
-
-The PHP layer runs [FrankenPHP](https://github.com/php/frankenphp) instead:
-PHP 8.5 and Caddy in one binary, built by
-[divbast/frankenphp](https://github.com/divbast/frankenphp) and copied in
-by digest, on `cc-debian13`, as divbast's PHP apps do.
-
-The .NET layer runs a framework-dependent ASP.NET Core app on
-[Docker Hardened Images](https://docs.docker.com/dhi/)' ASP.NET Core
-runtime, which holds the .NET runtime, ICU and OpenSSL, and no shell or
-package manager. The app is built in their .NET SDK image, and its health
-probe, a static Go binary on the standard library, in their Go image. All
-three are pinned by digest, and CI checks Docker's signature on each before
-the lint runs any of them.
-
-The Python layer runs a Python app on Docker Hardened Images' Python
-runtime, which holds Python and no shell or package manager, from a venv
-built in their Python `-dev` image. The venv's packages come from hash
-locks, `python/requirements.lock` and `python/build.lock`, which
-`go run ./cmd/divbast-pins` writes from `python/requirements.in` and
-`python/pins.txt`: every file is fetched by its sha256 first, then, with
-no network, the pure packages install from their wheels and the ones
-with C or Rust code build from source. The demo needs none. Its health
-probe is a static Go binary on the standard library, built in their Go
-image. All three are pinned by digest, and CI checks Docker's signature
-on each before the lint reads any of them.
-
-The Node layer runs a Node app on Docker Hardened Images' Node 22
-runtime, which holds Node and no shell or package manager, with its
-dependencies installed in their Node `-dev` image by the pnpm its
-`package.json` names, pinned by version and by the registry's sha512:
-fetched by the lockfile's hashes, then installed with no network and no
-install script run. Native modules, which the demo has none of, are
-built there from source against the image's own Node headers, by blocks
-the Containerfile keeps commented until an app enables them. PID 1 is a
-static Go binary on the standard library, `divbast-template`, built in
-their Go image: it checks the `/config` volume, runs Node, passes a stop
-on to it, and is the health probe. All three images are pinned by
-digest, and CI checks Docker's signature on each before the lint reads
-any of them.
+The image is to be published as `ghcr.io/divbast/changedetection`; it is
+not published yet. Its program, `divbast-changedetection`, checks its
+settings and the data folder, then starts changedetection.io on port
+5000. Pages that need a real browser, for screenshots, browser steps and
+the visual selector, are loaded by a second image,
+[`ghcr.io/divbast/chromium`](https://github.com/divbast/chromium-oci-image),
+which divbast also publishes.
 
 ## Container Features
 
 | Property | Value |
 |---|---|
 | Capabilities | none (`--cap-drop ALL`) |
-| Privileges | no new ones (`--security-opt no-new-privileges`), under the engine's seccomp filter |
+| Privileges | no new ones (`--security-opt no-new-privileges`), under the engine's default seccomp filter |
 | Root filesystem | read-only |
 | User | uid/gid 65532 (`nonroot`) |
-| Port | 8080 (the page), 8081 (health, do not publish), and nothing else listens |
-| tmpfs required | `/tmp`, 16 MiB, which nothing can run from (`--tmpfs /tmp:size=16m,noexec,nosuid,nodev`) |
-| Volume | none |
-| Processes | one: the app, `template serve`, as PID 1 |
+| Port | 5000, changedetection.io's pages, its API and its MCP server, on every address, IPv4 and IPv6 |
+| Data | `/datastore`, a volume you give it, which uid 65532 must own |
+| tmpfs required | `/tmp`, 2 GiB, which nothing can run from (`--tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g`) |
+| Processes | PID 1, `divbast-changedetection serve`, and changedetection.io under it, with the programs it starts: `pdftohtml`, its worker processes and Playwright's driver |
 | Shell in image | none |
 | Package manager | none |
-| Outbound network | none |
-| Healthy | the shipped probe: `/healthz` 200 **and** `GET /` from loopback exactly `Hello from oci-image-template` |
-
-The app writes nothing, so `/tmp` stays empty: the contract grants one
-tmpfs, and 16 MiB is what the acceptance suite gives every container it
-runs.
-
-Nothing in the image opens a connection out.
+| Outbound network | what you set up, and the two example watches every new datastore starts with; see [What the app contacts on its own](#what-the-app-contacts-on-its-own) |
+| Healthy | the shipped probe, `divbast-changedetection health`: the login page answers 200, and port 5000 is listened on, on every address |
+| Stopping | on SIGTERM, it passes the stop to changedetection.io, and exits 0 when it ends; after 8 seconds it stops it by force, and exits 137 |
 
 ## Running
 
-There is no published image, so build one first, with Podman to match the
-command below: `just setup`, then `ENGINE=podman just build`, which tags it
-`localhost/oci-image-template:dev`.
+Pull `ghcr.io/divbast/changedetection:latest`, which follows
+changedetection.io's newest release, or a tag that names one release,
+such as `:0.70.4`. To build it yourself: `docker login dhi.io`, since
+every image the build starts from is Docker Hardened, then `just setup`,
+then `just build`, which tags it `localhost/changedetection:dev`.
+
+Every example below:
+
+- gives the data a volume of its own, at `/datastore`;
+- gives `/tmp` 2 GiB, which nothing can run from;
+- runs read-only, as uid 65532, with no capabilities and no new
+  privileges;
+- publishes port 5000 on the host's loopback address alone. Put a
+  reverse proxy in front of it, or publish it more widely, as you need.
+
+A new named volume takes its owner from the image's `/datastore`, so the
+app can write to it at once. A folder from the host must belong to
+uid 65532: as root, `chown -R 65532:65532` on it. With rootless Docker
+or Podman, see [Rootless engines](#rootless-engines).
+
+### The browser
+
+Without a browser, changedetection.io fetches pages as plain HTTP
+requests, which is enough for most pages, PDFs, JSON and feeds. For a
+page that needs JavaScript, for screenshots and screenshot comparison,
+for browser steps (log in, click, fill a form before the check) and for
+the visual selector, run the Chromium image beside it. Its README says
+how to run it, and why it needs its own seccomp profile.
+
+The two containers share one token. The browser refuses a connection
+without it; this image makes the browser's address from it, so no
+address with a token in it is written anywhere:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CHROMIUM_TOKEN_FILE` | none | the file that holds the browser's token, the same file the browser reads |
+| `CHROMIUM_TOKEN` | none | the token itself, in place of a file; set only one of the two, or the image refuses to start |
+| `CHROMIUM_HOST` | `chromium` | the browser's name or address on the network the two share |
+| `CHROMIUM_PORT` | `3000` | the browser's port |
+
+The token must have at least 32 characters. The file holds the token and
+nothing else; one newline at its end is allowed, and a stray carriage
+return or a byte-order mark stops the start. The image then gives
+changedetection.io the address
+`ws://<CHROMIUM_HOST>:<CHROMIUM_PORT>/?token=<the token>`.
+
+- If you set `PLAYWRIGHT_DRIVER_URL` yourself, the image uses yours and
+  reads none of the four variables. Do this to add an option of the
+  Chromium image to the address, such as `&headful=true`.
+- With no token and no `PLAYWRIGHT_DRIVER_URL`, pages are fetched without
+  a browser, and the image says so once at start.
+- `WEBDRIVER_URL`, for a WebDriver browser of your own, still works when
+  no token is set. A token wins over it.
+
+**changedetection.io shows the token.** It writes the whole browser
+address, token included, to its log, and shows it to every user who is
+logged in to it, in its list of ways to fetch a page. The token
+therefore keeps other programs on the network away from the browser, but
+not changedetection.io's own users, nor anyone who can read its log.
+Put the browser on a network that only changedetection.io shares, as the
+Compose example below does, and treat changedetection.io's log as
+holding the token. changedetection.io logs at its most detailed level
+unless you say otherwise; `LOGGER_LEVEL=INFO` writes less.
+
+### Docker
 
 ```bash
-podman run -d --name oci-image-template \
+docker volume create changedetection-data
+docker run -d --name changedetection \
+  --cap-drop ALL --read-only \
+  --security-opt no-new-privileges \
+  --user 65532:65532 \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g \
+  -v changedetection-data:/datastore \
+  -p 127.0.0.1:5000:5000 \
+  ghcr.io/divbast/changedetection:latest
+```
+
+Then open `http://127.0.0.1:5000/`. Docker runs the image's
+`HEALTHCHECK` itself. For the browser, add the Chromium container and
+the token as the [Compose example](#compose-with-the-browser) does.
+
+### Podman
+
+```bash
+podman volume create changedetection-data
+podman run -d --name changedetection \
   --cap-drop ALL --read-only --read-only-tmpfs=false \
   --security-opt no-new-privileges \
   --user 65532:65532 \
-  --tmpfs /tmp:size=16m,noexec,nosuid,nodev \
-  -p 8080:8080 \
-  localhost/oci-image-template:dev
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g \
+  -v changedetection-data:/datastore \
+  -p 127.0.0.1:5000:5000 \
+  --health-cmd '["/usr/local/bin/divbast-changedetection","health"]' \
+  ghcr.io/divbast/changedetection:latest
 ```
 
-`--read-only-tmpfs=false` is Podman's alone: without it, Podman mounts
-writable tmpfs of its own at `/run`, `/var/tmp` and elsewhere beside the
-read-only root. Docker takes the same command without it.
+`--read-only-tmpfs=false` and `--health-cmd` are Podman's alone. Without
+the first, Podman mounts writable tmpfs of its own at `/run`, `/var/tmp`
+and elsewhere beside the read-only root. Without the second, Podman never
+runs the image's health check: Podman reads no `HEALTHCHECK` from an
+image published as an OCI index, as divbast's images are. Give it in exec
+form, as above, since the image has no shell to run a command given as
+one string.
 
-What is served on 8080 is an allowlist: `/`, the page,
-`Hello from oci-image-template`. Everything else is a 404 with an empty
-body. The acceptance suite checks the page, `/index.php`, `/healthz` and a
-path nothing names.
+As a Quadlet, in `~/.config/containers/systemd/changedetection.container`:
 
-Each request is logged to stdout as JSON. A stop ends the server at once:
-it takes SIGTERM, finishes what it is answering within 5 seconds, and exits
-0.
+```ini
+[Container]
+Image=ghcr.io/divbast/changedetection:latest
+User=65532
+Group=65532
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=2g
+Volume=changedetection-data:/datastore
+PublishPort=127.0.0.1:5000:5000
+HealthCmd=["/usr/local/bin/divbast-changedetection","health"]
+
+[Install]
+WantedBy=default.target
+```
+
+### Compose, with the browser
+
+Both images, the browser's token as one secret that both read, and the
+browser on a network that only changedetection.io shares. The Chromium
+image needs its seccomp profile beside this file: its README says how to
+print it from the image.
+
+```yaml
+services:
+  changedetection:
+    image: ghcr.io/divbast/changedetection:latest
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # The same token as the browser's, from the same secret: the image
+      # makes the browser's address from it
+      CHROMIUM_TOKEN_FILE: /run/secrets/chromium-token
+      # Less detail in the log, which holds the browser's address
+      LOGGER_LEVEL: INFO
+      # To watch a page on your own network, uncomment this here and on
+      # the chromium service below: both must allow it
+      # ALLOW_IANA_RESTRICTED_ADDRESSES: "true"
+    secrets: [chromium-token]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=2g
+    volumes:
+      - changedetection-data:/datastore
+    ports:
+      - "127.0.0.1:5000:5000"
+    networks: [default, browser]
+
+  chromium:
+    image: ghcr.io/divbast/chromium:latest
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    environment:
+      CHROMIUM_TOKEN_FILE: /run/secrets/chromium-token
+      # ALLOW_IANA_RESTRICTED_ADDRESSES: "true"
+    secrets: [chromium-token]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=2g
+    networks: [browser, internet]
+
+networks:
+  # The browser's network: changedetection.io and the browser, nothing
+  # else, so no other program can reach the browser
+  browser:
+    internal: true
+  # The way out to the internet, for the pages the browser loads
+  internet: {}
+
+secrets:
+  # The token, which both services read
+  chromium-token:
+    file: ./secrets/chromium-token
+
+volumes:
+  changedetection-data:
+```
+
+- Make the token with, for example, `mkdir -p secrets && openssl rand -hex
+  32 > secrets/chromium-token`.
+- Compose mounts the secret's file as it is, at
+  `/run/secrets/chromium-token`, in both containers, and does not change
+  its owner or its mode, so the file on the host must be readable by
+  65532, which both images run as: as root,
+  `chown 65532:65532 secrets/chromium-token` and
+  `chmod 0400 secrets/chromium-token`. With rootless Docker or Podman,
+  see [Rootless engines](#rootless-engines) instead.
+- No token is written in the Compose file. [The browser](#the-browser)
+  says who can still see it.
+- Port 3000 is not published: changedetection.io reaches the browser over
+  the `browser` network, by the name `chromium`, which is
+  `CHROMIUM_HOST`'s default.
+- The `default` network is changedetection.io's way out, for the pages
+  it fetches without the browser and for its notifications.
+
+### Rootless engines
+
+A rootless engine maps the container's users to other users on the
+host, so uid 65532 in the container is not uid 65532 on the host, and a
+file or folder chowned to 65532 cannot be read inside. A named volume
+needs no step. For a folder or file mounted from the host, or a Compose
+secret, give it to the user 65532 maps to:
+
+- with rootless Podman, `podman unshare chown -R 65532:65532 <path>`,
+  which runs `chown` inside Podman's mapping;
+- with rootless Docker, the same host user: the first number for your
+  user in `/etc/subuid`, plus 65531. With `admin:100000:65536` there,
+  that is `sudo chown -R 165531:165531 <path>`.
+
+Keep a token file's mode at `0400` either way.
+
+### Kubernetes
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: changedetection
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: changedetection}
+  template:
+    metadata:
+      labels: {app: changedetection}
+    spec:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: changedetection
+          image: ghcr.io/divbast/changedetection:latest
+          env:
+            - name: CHROMIUM_TOKEN_FILE
+              value: /run/secrets/chromium/chromium-token
+            - name: LOGGER_LEVEL
+              value: INFO
+          ports:
+            - {name: http, containerPort: 5000}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /datastore}
+            - {name: tmp, mountPath: /tmp}
+            - {name: token, mountPath: /run/secrets/chromium, readOnly: true}
+          startupProbe:
+            exec:
+              command: ["/usr/local/bin/divbast-changedetection", "health"]
+            periodSeconds: 2
+            timeoutSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["/usr/local/bin/divbast-changedetection", "health"]
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: changedetection-data}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+        - name: token
+          secret:
+            secretName: chromium-token
+            defaultMode: 0440
+```
+
+- Run the Chromium image as its README's Kubernetes example does, with
+  the same `chromium-token` Secret, and a Service named `chromium`.
+- `fsGroup` lets group 65532 write the volume and read the token, and
+  `Recreate` keeps two pods from sharing one datastore.
+- An `emptyDir` cannot be mounted `noexec`, as the `--tmpfs` above is.
+  With `medium: Memory`, what `/tmp` holds counts as the pod's memory.
+
+### `/tmp`, and restoring a backup
+
+changedetection.io keeps nothing in `/tmp` while it watches pages,
+fetches PDFs or takes screenshots: in the measurements below, all of that
+wrote nothing there. Restoring a backup is what fills it. The app takes
+the uploaded backup file, then unpacks the whole backup into `/tmp`
+before it copies the watches into `/datastore`. Its own limits keep that
+in bounds: an upload of at most `MAX_RESTORE_UPLOAD_MB`, 256 MB unless
+you set it, which unpacks to at most `MAX_RESTORE_DECOMPRESSED_MB`,
+1,024 MB unless you set it.
+
+A restore of a backup that unpacks to 1,000 MB, close to those limits,
+took 1,082 MiB of `/tmp` at its peak, on amd64 and arm64; one of 250 MB
+took 253–272 MiB. 2 GiB
+is about twice the larger. If you raise either limit, raise `/tmp` with
+it, to at least the unpacked size of your largest backup.
+
+An upload larger than `MAX_RESTORE_UPLOAD_MB` is refused, but only once
+the whole upload has been received, and it is held in `/tmp` until
+then: a 540 MB upload took 515 MiB of `/tmp` before the refusal. An
+upload larger than `/tmp` fails as the space runs out.
+
+## Settings
+
+The image reads these itself, before changedetection.io starts:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CHROMIUM_TOKEN_FILE`, `CHROMIUM_TOKEN`, `CHROMIUM_HOST`, `CHROMIUM_PORT` | see [The browser](#the-browser) | the browser's address |
+| `PORT` | `5000` | the port changedetection.io listens on, from 1 to 65535; the health check asks the same port |
+| `LISTEN_HOST` | `::` | the address it listens on; `::` takes IPv4 and IPv6, and the image uses `0.0.0.0` where the kernel has no IPv6 |
+| `EXTRA_PACKAGES` | none | refused: see [Plugins](#plugins) |
+
+It sets these for changedetection.io:
+
+| Variable | Value | Why |
+|---|---|---|
+| `DISABLE_VERSION_CHECK` | `true` | no check for a new release, which would tell changedetection.io's server your version and how many watches you have; set `false` to have it |
+| `LC_ALL` | `en_US.UTF-8` | as upstream's image sets it; prices and numbers on the pages still follow each visitor's language |
+| `TMPDIR` | `/tmp` | temporary files go to the tmpfs |
+| `PYTHONDONTWRITEBYTECODE`, `PYTHONUNBUFFERED` | `1` | the root is read-only, and the code was compiled when the image was built; each log line reaches the engine at once |
+
+Every other variable keeps upstream's meaning and default, such as
+`BASE_URL`, `SALTED_PASS`, `HIDE_REFERER`, `FETCH_WORKERS`,
+`SCREENSHOT_MAX_HEIGHT` and the proxy variables. Upstream lists them, with
+what each does, in its
+[docker-compose.yml](https://github.com/dgtlmoon/changedetection.io/blob/master/docker-compose.yml).
+
+### HTTPS on port 5000
+
+Set `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE` to a certificate and its key,
+mounted read-only and readable by 65532, and changedetection.io serves
+HTTPS on 5000, and no plain HTTP. The health check then asks for the
+login page over HTTPS, and accepts any certificate, since it asks
+127.0.0.1, the container's own address.
+
+## Local pages
+
+changedetection.io refuses, by default, to watch an address that is not
+on the public internet: loopback, private networks such as
+`192.168.0.0/16`, link-local addresses and the other special-purpose
+ranges. `ALLOW_IANA_RESTRICTED_ADDRESSES=true` lets it.
+
+To watch a page on your own network through the browser, set it on
+**both** containers: changedetection.io checks the address before it
+asks the browser, and the browser checks it again, and refuses it
+otherwise.
+
+## What the app contacts on its own
+
+- **Two example watches.** changedetection.io adds two watches to every
+  new datastore, `https://news.ycombinator.com/` and
+  `https://changedetection.io/CHANGELOG.txt`, and checks them at once, so
+  a first start connects to both sites. Delete them from the watch list
+  if you do not want them.
+- **No version check.** The image turns it off, as
+  [Settings](#settings) says.
+- **No LLM price list.** The LLM library changedetection.io uses can
+  fetch its price list from GitHub; changedetection.io turns that off
+  unless you set `LITELLM_FETCH_PRICING_FROM_GITHUB=true`.
+
+Everything else it connects to is what you set up: the pages you watch,
+their icons, your notification services, your proxies, an LLM service,
+and the browser.
+
+## Plugins
+
+changedetection.io loads plugins, Python packages that add to what it
+does. Upstream's image installs them at each start, from
+`EXTRA_PACKAGES`. This image has no package manager to do that, and
+refuses to start when `EXTRA_PACKAGES` is set:
+
+    divbast-changedetection: EXTRA_PACKAGES is not supported: build an image with your plugins as the README's "Plugins" section shows
+
+Instead, build an image of your own, from this one, with the plugins in
+it. Put this Containerfile in a folder with `plugins.txt` and any wheels
+or source releases it names, then build it as its comment says. Its
+first line belongs to it: BuildKit reads it there.
+
+```dockerfile
+# check=skip=InvalidDefaultArgInFrom
+# Adds changedetection.io plugins to the image, in a new image of your own.
+# Put this file in a folder with plugins.txt, which lists the packages to
+# install: each pinned with ==, or a wheel or source release in this
+# folder, and each with its --hash=sha256:. pip installs no package that
+# plugins.txt does not list with its hash, and no file whose hash
+# differs. The hashes cover the packages pip installs, and nothing a
+# source release's build fetches, as the end of this comment says. Then
+# build it, with PYTHON_DEV_IMAGE read from the image's label:
+#
+#   docker build -f Containerfile \
+#     --build-arg PYTHON_DEV_IMAGE="$(docker image inspect --format \
+#       '{{ index .Config.Labels "io.github.divbast.plugins.python-dev" }}' \
+#       ghcr.io/divbast/changedetection:latest)" \
+#     -t changedetection-with-plugins .
+#
+# PYTHON_DEV_IMAGE is Docker Hardened Images' Python -dev image, of the
+# same release as the image's own Python: pull the image first, and log in
+# to dhi.io to pull this one. pip runs there, against a copy of the
+# image's own packages: a package the image already has is left as it is,
+# and only what the image lacks is installed. A plugin that needs another
+# version of a package the image has stops the build, because Python would
+# load the image's version, not the plugin's. The plugins go to
+# /opt/plugins, which the image's Python reads after its own packages.
+#
+# A wheel installs as it is. A source release is built here, and that
+# takes more than its own hash covers: pip first fetches the release's
+# build tools, such as setuptools, from PyPI, without checking any hash,
+# and then runs the release's build code, during the build, with the
+# network on.
+ARG CHANGEDETECTION_IMAGE=ghcr.io/divbast/changedetection:latest
+ARG PYTHON_DEV_IMAGE
+
+FROM ${CHANGEDETECTION_IMAGE} AS app
+
+FROM ${PYTHON_DEV_IMAGE} AS plugins
+COPY --from=app /app/venv /app/venv
+COPY . /plugins
+WORKDIR /plugins
+RUN ["python3", "-m", "pip", "--python", "/app/venv/bin/python", "install", "--no-cache-dir", "--require-hashes", "--prefix", "/opt/plugins", "-r", "plugins.txt"]
+RUN --mount=type=bind,from=app,source=/app/venv,target=/image-venv python3 - <<'CHECK'
+import glob, importlib.metadata, re, sys
+def names(pattern):
+    return {re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower()
+            for path in glob.glob(pattern) for d in importlib.metadata.distributions(path=[path])}
+both = sorted(names("/image-venv/lib/python3*/site-packages") & names("/opt/plugins/lib/python3*/site-packages"))
+if both:
+    sys.exit("ERROR: the plugins need other versions of packages the image already has, "
+             "which Python would not load: " + ", ".join(both)
+             + ". Choose plugin versions that work with the image's own packages.")
+CHECK
+
+FROM ${CHANGEDETECTION_IMAGE}
+COPY --from=plugins /opt/plugins/lib/python3*/site-packages/ /opt/plugins/
+```
+
+A line of `plugins.txt` looks like
+`some-plugin==1.2.0 --hash=sha256:<the file's sha256>`. Build again
+whenever you move to a new image, so the plugins meet its packages.
+
+## Logs
+
+The image's own lines start with `divbast-changedetection:`, and each
+says what is wrong and what to do. It writes them when it refuses to
+start, and exits 1:
+
+- a token that is too short, both token variables set, or a token file
+  it cannot read, or one with a carriage return or a byte-order mark;
+- a `CHROMIUM_HOST`, `CHROMIUM_PORT` or `PORT` it cannot use;
+- `EXTRA_PACKAGES` set, as [Plugins](#plugins) shows;
+- no volume at `/datastore`, or one it cannot write, such as one
+  changedetection.io's own image left, which root owns:
+
+      divbast-changedetection: changedetection.io cannot write /datastore: give it, and everything in it, to uid 65532, the user the image runs changedetection.io as, for example with chown -R 65532:65532 on the host's directory: permission denied
+
+With no browser set up, it writes one line at start and goes on:
+
+    divbast-changedetection: no browser is set up, so pages are fetched without one. To use one, run the ghcr.io/divbast/chromium image and set CHROMIUM_TOKEN_FILE or CHROMIUM_TOKEN to its token, and CHROMIUM_HOST to its name if that is not chromium
+
+Everything else in the log is changedetection.io's own, which
+[The browser](#the-browser) says can hold the browser's token.
 
 ## Health
 
-A server that answers can still be broken, so the image ships its own probe
-and declares a `HEALTHCHECK`. Docker runs it with no configuration.
+`divbast-changedetection health`, run inside the container, asks for
+`/login` on 127.0.0.1, over HTTPS when `SSL_CERT_FILE` and
+`SSL_PRIVKEY_FILE` are set, and reads the container's socket tables. The
+login page answers 200 whether or not a password is set. It prints
+nothing and exits 0 when the page answers 200 and port 5000 is listened
+on, on every address. Otherwise it exits 1 with one line, such as:
 
-Podman does not. Podman's `libimage` reads a healthcheck only out of a
-Docker-media-type manifest, and divbast images are published as an OCI
-index, so Podman's inspection path never looks at the config's healthcheck
-field — [podman/podman#25454](https://github.com/containers/podman/issues/25454)
-and [#18904](https://github.com/containers/podman/issues/18904) track it. A
-Podman user passes it explicitly:
+    listen: 5000 is not listened on every address: changedetection.io listens on it only on loopback (127.0.0.1), so nothing outside the container reaches it. It must listen on every address: leave LISTEN_HOST unset, or set it to :: or 0.0.0.0, and restart the container
 
-```bash
-podman run -d --health-cmd '["/usr/local/bin/template","health"]' localhost/oci-image-template:dev
-```
+The image's `HEALTHCHECK` runs it every 30 seconds, with a timeout of 10
+seconds, a start period of 60 seconds and 3 retries; Docker reads it.
+Podman needs it as `--health-cmd`, as above, and Kubernetes as a probe.
 
-Under a Quadlet, the equivalent is:
+## Stopping
 
-```
-HealthCmd=["/usr/local/bin/template","health"]
-```
+On SIGTERM or SIGINT, `divbast-changedetection` passes one SIGTERM to
+changedetection.io, which stops its workers and its web server, and then
+exits 0. Every change changedetection.io makes is saved as it is made,
+so a stop loses nothing it had finished. An idle container stopped in
+under 1.3 seconds.
 
-The array above has no leading `"CMD"` on purpose: Podman before 5.8.0
-re-splits an array that starts with `"CMD"` into one useless token, so
-omitting it is what makes the check work across versions.
+changedetection.io waits for a page it is still fetching without the
+browser. A site that never answers holds a check for 45 seconds for each
+of up to seven tries, and so would hold the stop for minutes. So if
+changedetection.io has not ended 8 seconds after the SIGTERM, the image
+stops it and every process under it by force, and exits 137, with this
+line:
 
-| | |
-|---|---|
-| `/usr/local/bin/template health` | The in-container probe `HEALTHCHECK` runs. Asserts `/healthz` is 200 **and** `GET /` on 8080 answers exactly the page. Prints nothing when healthy; otherwise one line, `<check>: <reason>`, for each half that failed, and exits 1 |
-| `http://127.0.0.1:8081/healthz` | 200 `ok` while the server runs |
+    divbast-changedetection: changedetection.io did not stop within 8s
 
-`/healthz` never goes through 8080's routes, so only the page's exact
-answer shows the app port serves the app. The probe asks both. Port 8081
-serves nothing else and is meant to stay unpublished.
+That check ends unfinished. Docker and
+Podman wait 10 seconds before they kill a container, so their defaults
+are enough.
 
-There is no shell in this image, so a health command given as a plain
-string, which Docker and Podman both run through `/bin/sh -c`, can never
-pass.
+## Differences from changedetection.io's own image
+
+This image runs the same release of changedetection.io, with every
+feature upstream's image has. It differs in these ways:
+
+- It runs as uid 65532, on a read-only root filesystem, with no
+  capabilities and no new privileges. A datastore that upstream's image
+  wrote is root's: give it to 65532 first, with
+  `chown -R 65532:65532` on the host's folder, or the image refuses to
+  start, saying so.
+- It listens on `::`, which takes IPv4 and IPv6, where upstream's image
+  listens on `0.0.0.0`. `LISTEN_HOST` still sets it.
+- The version check is off, unless you set `DISABLE_VERSION_CHECK=false`.
+- Plugins come by building an image of your own, as
+  [Plugins](#plugins) shows. `EXTRA_PACKAGES` stops the start.
+- It keeps OpenSSL's default security level. Upstream's image lowers it
+  to level 1, so it can still talk to sites that offer only old ciphers;
+  this image cannot watch those sites, and the watch shows the error.
+- PyYAML runs on its own Python parser. Its faster C parser does not
+  build against Docker Hardened Images' libyaml.
+- OpenCV, which compares screenshots, is built from its source with the
+  modules changedetection.io uses, `core`, `imgproc` and `imgcodecs`, and
+  the ones those need, `features`, `flann` and `geometry`, against Docker
+  Hardened Images' JPEG, PNG and zlib libraries, with no video support
+  and no copies of other libraries.
+- The browser is a separate image, with a token; see
+  [The browser](#the-browser).
+- It is built for amd64 and arm64.
+
+## Base
+
+The image is Docker Hardened Images' Python runtime on Debian 13, which
+has no shell and no package manager, as uid 65532. Every Python package
+is built from its source release inside the build, with no network,
+against Docker Hardened Images' libraries, except where a package ships
+only pure Python, and tiktoken, whose source release carries no list of
+the Rust code it builds with, and which comes as PyPI's compiled wheels
+instead. Each file is checked by its sha256 before anything reads it.
+Playwright is built from its release tag, and runs its driver on Docker
+Hardened Images' Node. `pdftohtml`, which reads PDF watches, comes from
+divbast's own build of poppler. Every image the build uses is pinned by
+tag and digest, and CI checks its signature before it builds.
+
+The build checks what it made before the image takes it: every program
+and library finds every library it needs, every package built from
+source loads its compiled code, OpenCV holds the modules it should, and
+every package's requirements are met. It also checks the image's
+licences label, `org.opencontainers.image.licenses`, against the licence
+of everything the image adds to its base, and fails if one is missing.
+Each package's own licence files are in the image: the Python packages'
+beside them, the other packages' in `/usr/share/doc`, and poppler's in
+`/usr/local/share/doc/poppler`.
+
+## Measured facts
+
+Measured on arm64 (Apple Silicon, OrbStack), under Docker 29.8, by a
+throwaway test with `/tmp` sampled every 10 ms; amd64 under emulation on
+the same machine.
+
+- **Image**: arm64, 1,275,160,092 bytes unpacked (1.28 GB), about
+  305 MB compressed; amd64, about 314 MB compressed
+- **`/tmp` peak**: 0 bytes while the app checked a 400-page PDF, took
+  full-page screenshots of a 20,000-pixel page through the browser and
+  compared two of them; 253 MiB restoring a backup of 250 MB that does
+  not compress; 1,082 MiB restoring one that unpacks to 1,000 MB, at
+  upstream's default limits
+- **Stop**: SIGTERM to exit, idle, 0.87–1.13 s; just after a PDF and a
+  restock check, 0.32–1.23 s. With a check still fetching a site that
+  never answers, the image stopped it by force at 8.2 s, with 137; run
+  without the image's PID 1, changedetection.io took 5 minutes 42 seconds
+  to stop
+- **amd64**, under emulation: the same `/tmp` peaks, 0 bytes for the
+  PDF and screenshot work and 1,082 MiB for the 1,000 MB restore, with
+  272 MiB for the 250 MB one; idle stops 0.51–0.59 s, stops just after
+  checks 0.98–0.99 s, and the same forced stop at 8.2 s, with 137
+
+## Tests
+
+The acceptance suite runs the image under Docker and rootless Podman,
+with no capabilities, no new privileges, a read-only root, uid 65532 and
+`/tmp` at 2 GiB. Each test has a network of its own, with no route out,
+and a small test program on it that answers as the watched website, as a
+notification service, as a proxy, and as the sites changedetection.io
+contacts on its own. The browser tests add the Chromium image, by
+digest, run as its README says.
+
+- The image and the data folder:
+  - `TestContract`: divbast's shared checks of the confinement: no
+    capability, no new privileges, a read-only root, uid 65532, the image's
+    program as PID 1, no shell, no package manager, 5000 the only port, no
+    traffic out, and the health check
+  - `TestFirstStartEmptyDatastore`: on a new volume, the app starts,
+    becomes healthy, says no browser is set up, and everything it writes
+    is 65532's
+  - `TestDatastoreReadOnlyMount`, `TestUpstreamDatastoreRefused`: a
+    read-only datastore, or one root owns, as upstream's image leaves it,
+    stops the start with its one line, and nothing in it changes
+  - `TestExtraPackagesRefused`: `EXTRA_PACKAGES` stops the start
+  - `TestVersionCheckOff`, `TestVersionCheckOn`: no version check is sent,
+    unless `DISABLE_VERSION_CHECK=false`
+  - `TestWebDriverURLStarts`: with `WEBDRIVER_URL` set, the app starts
+  - `TestHTTPSOwnCert`: with `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE`, the
+    app serves HTTPS with that certificate, and the health check passes
+  - `TestIPv4AndIPv6`: 5000 answers on the container's IPv4 and IPv6
+    addresses
+  - `TestStopNoZombies`: after checks that start other programs, no
+    process is left as a zombie, and a stop exits 0
+- What the app does:
+  - `TestPlainWatchNotifies`: a changed page is seen, and a notification
+    sent with the change
+  - `TestPDFWatch`: a PDF's text is read, and a change in it seen
+  - `TestPriceLocale`: a product's price shows as `1,234,567.89` in
+    American English and `1.234.567,89` in German
+  - `TestOldCiphersFail`: a site with only ciphers below OpenSSL's default
+    level fails, with the reason shown, and the same site with a stronger
+    key works
+  - `TestAPIKey`, `TestMCPAuthenticated`: the API takes its key and
+    refuses a wrong one; the MCP server takes its token
+  - `TestBackupRestore`, `TestXLSXImport`: a backup restores into a new
+    datastore; an `.xlsx` export imports
+  - `TestHARRecord`: `HAR_UUID_RECORD` records a check's HAR file
+- With the browser:
+  - `TestPlaywrightFetchJS`, `TestPuppeteerFetch`: a page whose text a
+    script writes is fetched through each of changedetection.io's two
+    browser clients
+  - `TestHeadfulFetch`: with `headful=true` in your own
+    `PLAYWRIGHT_DRIVER_URL`, the browser runs with a window
+  - `TestLocalPageNeedsBothVariables`: a page on the local network needs
+    `ALLOW_IANA_RESTRICTED_ADDRESSES=true` on both containers
+  - `TestBrowserSteps`: steps type into a form and click before the
+    check
+  - `TestVisualSelectorData`, `TestFullPageScreenshot`,
+    `TestScreenshotDiff`: the visual selector's data, a screenshot of the
+    whole page, and a change seen by comparing screenshots
+  - `TestPerWatchProxyPlaywright`, `TestPerWatchProxyPuppeteer`: a
+    watch's own proxy carries its page, through each client
+- `TestPluginRecipe`: the recipe in [Plugins](#plugins), as it is, builds
+  an image whose plugin runs; it refuses a package without its hash, one
+  whose hash differs, and a plugin that needs another version of a
+  package the image has
+
+The build-stage checks have Go tests of their own, in `build/`, which run
+each against made-up files and see each way it can fail fail.
 
 ## The pipeline
 
@@ -173,501 +700,45 @@ the same purpose, at one pinned release of it:
 
 - `build.yml` calls `app-check.yml` on every push, pull request, daily slot
   and button run: lint, the image built for amd64 and arm64 once every
-  image the Containerfile builds from is verified, the acceptance suite against each under
-  Docker and rootless Podman, and the scan. Its `required` job is the one
-  check `main`'s ruleset requires. From the daily slot and the button, on
-  `main`, it then calls `app-publish.yml`.
-- `renovate.yml` runs Renovate, as below.
-- `stall.yml` fails, and GitHub emails you, when a Renovate pull request
-  has been open more than 14 days or red or pending for more than a day, or
-  when Renovate has not succeeded in a day.
+  image it builds from is verified, the acceptance suite against each
+  under Docker and rootless Podman, and the scan. Its `required` job is
+  the one check `main`'s ruleset requires. From the daily slot, at 23:07
+  UTC, and the button, on `main`, it then calls `app-publish.yml`, which
+  publishes `ghcr.io/divbast/changedetection` when `main` moved since the
+  published image. For now it rehearses: it publishes to a registry
+  inside the job, and nothing reaches ghcr.io.
+- `renovate.yml` runs Renovate, daily at 18:25 UTC.
+- `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when a
+  Renovate pull request has been open more than 14 days or red or pending
+  for more than a day, or when Renovate has not succeeded in a day.
 
-### Publishing
+### Dependency updates
 
-A merge never publishes. The daily slot publishes `main` when `main` moved
-since the commit the published `:latest` was built from, and the button, a
-manual run of `build` from `main`, publishes at once.
+Renovate opens a pull request for each pin that moves, and waits three
+days after a release before it does, for anything divbast does not
+publish itself:
 
-Here, the publish job calls `app-publish.yml` with `rehearse: true`. It
-decides against `ghcr.io/divbast/oci-image-template`, which has never been
-published, so every slot and button run publishes. It then starts a
-registry inside the job and publishes there instead: it pushes each
-architecture, merges them into one index under a staging tag, attests the
-index and verifies that attestation, then tags it with the version and
-`latest`, and checks both tags as an anonymous client. The attestation is
-real, signed for this repository with Sigstore. The run says
-`rehearsal: nothing was published to ghcr.io` in a warning and on its
-summary.
+- a changedetection.io release, which moves its version and commit
+  together, and writes the Python locks again from its new requirements
+  in the same pull request;
+- a Playwright release in the range changedetection.io asks for, which
+  moves its driver, by version and sha512, with it;
+- each pinned Python package, by its own pull request, which writes the
+  locks again;
+- Docker Hardened Images' Python, both of its images in one pull
+  request, and its Node, Go and package versions;
+- the poppler build, the Chromium image the tests use, and divbast/ci,
+  with no wait, since divbast publishes them;
+- the tools in `mise.toml`.
 
-Only this repository may rehearse: since divbast/ci v2, `rehearse: true`
-fails the publish job anywhere else.
+It merges its own pull requests once every check passes, while the
+repository variable `CHANGEDETECTION_AUTOMERGE` is `enabled`; any other
+value stops merging from the next run:
 
-## Dependency updates
+    gh variable set CHANGEDETECTION_AUTOMERGE --body disabled
 
-Every input the Containerfile names is pinned by digest: the `golang`
-builder and the distroless runtime. The app is the standard library alone,
-so `go.mod` requires nothing but divbast/ci's harness for its tests. The
-PHP layer's fragment pins the FrankenPHP binary by the digest of
-`ghcr.io/divbast/frankenphp:baikal`, and the .NET, Python and Node
-layers' Containerfiles their Docker Hardened Images by tag and digest;
-the Node layer's pnpm is pinned by version and sha512, which
-`divbast-pins` writes from the demo's `package.json`.
-
-A pin only moves through a pull request, and
-[Renovate](https://docs.renovatebot.com/) opens those. It runs every
-morning, after every merge to `main`, whenever CI finishes on one of its
-branches and when the Dependency Dashboard issue is edited, from
-`.github/workflows/renovate.yml`, as the divbast org's `divbast-renovate`
-GitHub App. Its settings are divbast/renovate-config's shared presets, and
-`renovate.json` adds nothing to them. The pull requests Renovate opens here
-are:
-
-- A new Go release, as a `golang` image, arrives as a pull request that
-  moves the builder's tag and digest. A new distroless image arrives as one
-  that moves its digest, and CI verifies its signature before it builds.
-- A new `:baikal` binary arrives as a pull request that moves the PHP
-  layer's digest, and a new `cc-debian13` image as one that moves the PHP
-  layer's runtime digest.
-- A new .NET SDK or ASP.NET Core image arrives as one pull request that
-  moves both of the .NET layer's pins, since an app needs the runtime
-  patch its SDK knows, and a new Go image for its probe as one of its own.
-  dhi.io answers nothing without a login, so `renovate.yml` passes Renovate
-  the DHI login divbast/infra keeps here. The demo has no `global.json`,
-  and its target framework follows its SDK, so a .NET major moves nothing
-  else in the template.
-- A release of divbast/ci arrives as one pull request that moves every
-  workflow's pin of it together.
-- The toolchain in `mise.toml` and PHPStan in `layers/php/composer.lock`
-  move by pull requests of their own.
-- The Python and Node layers' pins move by the app preset's rules for
-  their paths, `renovate.json` adding nothing. A new DHI Python arrives as
-  one pull request for both of the Python layer's images, a pin of its
-  `pins.txt` or `requirements.in` as one of its own, and each runs the
-  layer's `go run ./layers/python/cmd/divbast-pins -C layers/python`, so
-  the locks and `ty.toml`'s `python-version` are regenerated for that
-  Python and those pins in the same pull request. Each layer's toolchain packages move together, as "DHI
-  build packages". A new DHI Node arrives as one pull request for both of
-  the Node layer's images and the demo's `engines.node`, a new pnpm in
-  its `packageManager` as one that runs the layer's
-  `go run ./layers/node/cmd/divbast-pins -C layers/node`, so the
-  Containerfile's pnpm pin moves with it. divbast/ci's Renovate allows
-  both commands.
-
-Renovate merges its own pull requests once every check on one has passed,
-while the repository variable `OCI_IMAGE_TEMPLATE_AUTOMERGE` is `enabled`.
-Five kinds first wait for someone to approve them on the Dependency
-Dashboard: a new major version of divbast/ci, a raise of `go.mod`'s `go`
-line, a .NET major, a Node major and a pnpm major. A Node major waits
-for the demo's `engines.node`; a pnpm major waits for someone to read
-its settings that refuse another pnpm, which
-`build/containerfile_test.go` fails until they are added. Any other
-value of the variable, or none, stops merging from the next run, and
-Renovate goes on opening and rebasing pull requests for a person to
-merge:
-
-    gh variable set OCI_IMAGE_TEMPLATE_AUTOMERGE --body disabled
-
-After a merge it rebases every open update the merge left behind, so each
-is tested again against the new `main` before it merges. It merges with a
-squash, which GitHub signs, because `main` accepts only signed commits.
-
-The App, the `renovate` environment holding its key,
-`OCI_IMAGE_TEMPLATE_AUTOMERGE` and this repository's rulesets are all
-managed from [divbast/infra](https://github.com/divbast/infra).
-
-## Making a new app
-
-The repository is made from this template by its entry in divbast/infra,
-which names this repository as its `template` and also gives it its
-rulesets, its `renovate` environment and its kill switch. divbast/infra's
-README says how. The copy arrives as one commit, and nothing in it is
-renamed for you. Then, in this order:
-
-0. **Go, PHP, .NET, Python or Node.** Choose once, first, since every
-   step after names the files of one of them. Each of the five deletes
-   `layers/`, so
-   `.dockerignore`'s `layers/` line goes too, with its comment, and with
-   it the lint and verification of each layer the app does not move. The
-   .NET layer's are the justfile's `dotnet-lint` recipe and the three
-   `lint` lines after PHPStan's, which run it, hadolint and
-   `docker build --check` on the layer. The Python layer's are the
-   justfile's `python-lint` recipe and the three `lint` lines after those,
-   which run it, hadolint and `docker build --check` on that layer, and
-   `mise.toml`'s ruff and ty, with their comment. The Node layer's are
-   the justfile's `node-lint` recipe and the `lint` line after those,
-   which runs it. What `lint`'s comment
-   says of the layers, dhi.io and the network goes with them, and so does
-   `verify-containerfiles` on `build.yml`'s `check` job, with its comment.
-   An app other than a .NET one drops the lines for a local dotnet build's
-   output as well,
-   `src/**/bin` and `src/**/obj` in `.dockerignore` and `**/src/**/bin/`
-   and `**/src/**/obj/` in `.gitignore`, each pair with its comment: kept,
-   they would hide any `bin/` or `obj/` under a `src/` of the app's own
-   from git and the build.
-   - **A Go app** keeps the Go core: `cmd/template`, `internal/server` and
-     the Containerfile as they are. Delete `layers/`, the justfile's
-     `composer install` and PHPStan lines, and `php: true` on `build.yml`'s
-     `check` job.
-   - **A PHP app** served by FrankenPHP moves `layers/php` into place:
-     `git mv layers/php/* .` (its `caddy/`, `php/`, `public/`, `rootfs/`,
-     `phpstan.neon` and Composer's files), then deletes `cmd/`,
-     `internal/` and `layers/`. In the Containerfile, the fragment's lines
-     replace the Go app's, each where its comment says: the
-     `RUNTIME_IMAGE` `ARG`, the build stage and the `COPY` from it, the
-     `HEALTHCHECK` and the `ENTRYPOINT`. Its `FROM ${RUNTIME_IMAGE}` is
-     the Containerfile's own, already there, which stands in the fragment
-     for Renovate alone. The justfile's `setup` and
-     `lint` go back to `composer install` and
-     `vendor/bin/phpstan analyse --no-progress` at the root.
-     `test/acceptance/contract_test.go`'s `PID1`, `HealthCmd` and `Exec`
-     become FrankenPHP's, as the fragment's `ENTRYPOINT` and
-     `HEALTHCHECK` give them, with `Exec` its `version`.
-     [Baikal](https://github.com/divbast/baikal-oci-image) and
-     [LibreSpeed](https://github.com/divbast/librespeed-oci-image) are
-     the fully tested PHP apps to follow.
-   - **A .NET app** moves `layers/dotnet` into place, over the Go core;
-     [Prowlarr](https://github.com/divbast/prowlarr-oci-image) is the fully
-     tested .NET app to follow. The layer's `Containerfile` is a whole one,
-     written for the layout this leaves. From the repository's root:
-     1. `git rm -r cmd internal layers/php layers/python layers/node Containerfile`.
-     2. `git mv layers/dotnet/test/* test/`, beside `test/acceptance`.
-     3. `git mv layers/dotnet/Containerfile layers/dotnet/cmd layers/dotnet/internal layers/dotnet/src .`
-        Then delete the Containerfile's opening comment, on the layer and
-        this move, which no longer holds.
-     4. `rm -rf layers`: nothing tracked is left in it, but PHPStan's
-        `vendor/` may be.
-     5. In `cmd/divbast-template/main.go` and
-        `internal/probe/probe_test.go`, drop `/layers/dotnet` from the
-        probe's import path, which leaves
-        `github.com/divbast/oci-image-template/internal/probe` for step 1
-        to rename with the module.
-     6. In the justfile, delete `composer install` from `setup` and
-        PHPStan from its comment, every `lint` line but the first, and
-        the `dotnet-lint`, `python-lint` and `node-lint` recipes. The
-        first line's `app-lint` lints the root Containerfile, now the
-        .NET one, so
-        `lint`'s comment says the Docker daemon must be logged in to
-        dhi.io for its images.
-     7. On `build.yml`'s `check` job, delete `php: true` and
-        `verify-containerfiles`, each with its comment. `dhi-username` and
-        `DHI_TOKEN` stay, since the build reads dhi.io now.
-     8. In `test/acceptance/contract_test.go`, health moves to the app
-        port, beside the page: delete the `healthPort` constant and
-        `HealthOnly404`, and set `HealthPort: 0` and
-        `HealthPath: "/healthz"`. `binary` becomes the probe,
-        `/usr/local/bin/divbast-template`, which `Exec` and `healthCmd`
-        run, and `serverArgv`, PID 1's argv, the apphost alone:
-        `[]string{"/app/bin/Template"}`. Their comments follow.
-     9. In `test/acceptance/serves_test.go`, delete `"/healthz"` from
-        `refused`, and check with `harness.StatusIs` that GET `/healthz`
-        answers 200. The comments follow here too.
-     10. Give the app's entry in divbast/infra `dhi = true`, which writes
-         the DHI login the workflows pass.
-   - **A Python app** moves `layers/python` into place, over the Go core;
-     [SABnzbd](https://github.com/divbast/sabnzbd-oci-image) is the fully
-     tested Python app to follow. The layer's `Containerfile` is a whole
-     one, written for the layout this leaves. From the repository's root:
-     1. `git rm -r cmd internal layers/php layers/dotnet layers/node Containerfile`.
-     2. `git mv layers/python/Containerfile layers/python/cmd layers/python/internal layers/python/app layers/python/python layers/python/ruff.toml layers/python/ty.toml .`
-        Then delete the Containerfile's opening comment, on the layer and
-        this move, which no longer holds.
-     3. `rm -rf layers`: nothing tracked is left in it, but PHPStan's
-        `vendor/` may be.
-     4. In `cmd/divbast-template/main.go`, `internal/probe/probe_test.go`,
-        `cmd/divbast-pins/main.go` and `cmd/divbast-pins/main_test.go`,
-        drop `/layers/python` from the import paths, which leaves
-        `github.com/divbast/oci-image-template/internal/…` for step 1 to
-        rename with the module.
-     5. In the justfile, delete `composer install` from `setup` and
-        PHPStan from its comment, every `lint` line but the first, and the
-        `dotnet-lint` and `node-lint` recipes. In `python-lint`, drop
-        `cd layers/python && ` and `-C layers/python`, so it lints the
-        root, and run it from `lint`, after the first line. The first
-        line's `app-lint` lints the root Containerfile, now the Python
-        one, so `lint`'s comment says
-        the Docker daemon must be logged in to dhi.io for its images, and
-        that the lint needs the network, for the locks.
-     6. On `build.yml`'s `check` job, delete `php: true` and
-        `verify-containerfiles`, each with its comment. `dhi-username` and
-        `DHI_TOKEN` stay, since the build reads dhi.io now.
-     7. In `test/acceptance/contract_test.go`, health moves to the app
-        port, beside the page: delete the `healthPort` constant and
-        `HealthOnly404`, and set `HealthPort: 0` and
-        `HealthPath: "/healthz"`. `binary` becomes the probe,
-        `/usr/local/bin/divbast-template`, which `Exec` and `healthCmd`
-        run, and `serverArgv`, PID 1's argv, the demo on the venv's Python:
-        `[]string{"/app/venv/bin/python", "-OO", "/app/template/server.py"}`.
-        Their comments follow.
-     8. In `test/acceptance/serves_test.go`, delete `"/healthz"` from
-        `refused`, and check with `harness.StatusIs` that GET `/healthz`
-        answers 200. The comments follow here too.
-     9. In `renovate.json`, add SABnzbd's managers for `python/pins.txt`
-        and for the toolchain stage's DHI packages, with their
-        `packageRules`, and add
-        `github>divbast/<repository>//python/renovate-bounds` to its
-        `extends`, naming this repository: the bounds divbast-pins writes,
-        so Renovate proposes no pin the build would refuse. A pull request
-        that moves a pin runs `go run ./cmd/divbast-pins`, so the locks
-        and the bounds move with it, which divbast/ci's Renovate allows,
-        and so does one that moves `dhi.io/python`: the locks are
-        generated for the image's Python, and name it, and `ty.toml`'s
-        `python-version` is set to it, so a new Python minor leaves them
-        stale until it runs. Its `fileFilters` take `python/**` and
-        `ty.toml`. The app preset's rules for
-        `layers/python` show both. A toolchain pin DHI has since deleted
-        fails the build until Renovate's first run moves it.
-     10. Give the app's entry in divbast/infra `dhi = true`, which writes
-         the DHI login the workflows pass.
-   - **A Node app** moves `layers/node` into place, over the Go core;
-     [Seerr](https://github.com/divbast/seerr-oci-image) is the fully
-     tested Node app to follow. The layer's `Containerfile` is a whole
-     one, written for the layout this leaves. From the repository's root:
-     1. `git rm -r cmd internal layers/php layers/dotnet layers/python Containerfile`.
-     2. `git mv layers/node/test/* test/`, beside `test/acceptance`.
-     3. `git mv layers/node/Containerfile layers/node/cmd layers/node/internal layers/node/app layers/node/build layers/node/renovate-bounds.json layers/node/renovate-bounds.json.license .`
-        Then delete the Containerfile's opening comment, on the layer and
-        this move, which no longer holds.
-     4. `rm -rf layers`: nothing tracked is left in it, but PHPStan's
-        `vendor/` may be.
-     5. In `cmd/divbast-template/main.go`, drop `/layers/node` from the
-        import paths, which leaves
-        `github.com/divbast/oci-image-template/internal/…` for step 1 to
-        rename with the module.
-     6. In the justfile, delete `composer install` from `setup` and
-        PHPStan from its comment, every `lint` line but the first, and the
-        `dotnet-lint` and `python-lint` recipes. Of `node-lint`, keep only
-        its last line, with `./layers/node` as `.` and no
-        `-C layers/node`, and run it from `lint`, after the first line:
-        the first line's own gates now reach the rest, and its
-        `app-lint` lints the root Containerfile, now the Node one. So
-        `lint`'s comment says the Docker daemon must be logged in to
-        dhi.io for its images, and that the lint needs the network, for
-        the npm registry.
-     7. On `build.yml`'s `check` job, delete `php: true` and
-        `verify-containerfiles`, each with its comment. `dhi-username` and
-        `DHI_TOKEN` stay, since the build reads dhi.io now.
-     8. In `test/acceptance/contract_test.go`, health moves to the app
-        port, beside the page, and the app keeps its state on a volume at
-        `/config`, which PID 1 refuses to start without: delete the
-        `healthPort` constant and `HealthOnly404`, set `HealthPort: 0`
-        and `HealthPath: "/healthz"`, and add a `configDir = "/config"`
-        constant and `Mounts`, a new volume from the engine at
-        `configDir` (`e.Volume`, then `harness.Mount{Source: name,
-        Target: configDir, Volume: true}`), in a `configVolume` helper
-        the other tests share. `binary` becomes PID 1 and the probe,
-        `/usr/local/bin/divbast-template`, which `serverArgv`
-        (`[]string{binary, "serve"}`), `Exec` and `healthCmd` run. Their
-        comments follow.
-     9. In `test/acceptance/serves_test.go`, delete `"/healthz"` from
-        `refused`, and check with `harness.StatusIs` that GET `/healthz`
-        answers 200. There and in `stop_test.go`, give the `RunSpec`
-        `Mounts: []harness.Mount{configVolume(t, e)}`. The comments
-        follow here too.
-     10. The app preset already puts `app/package.json`'s `engines.node`
-         in the "DHI Node" group, holds its major and a pnpm major for
-         Dashboard approval, and runs `go run ./cmd/divbast-pins` when
-         `app/package.json`'s pnpm moves. Its rules for the images name
-         the template's layer alone, so in `renovate.json`, add the rule
-         that moves DHI's Node runtime and its `-dev` image in that group,
-         in one pull request with `engines.node`, with no
-         `allowedVersions`:
-
-         ```json
-         {
-           "description": "DHI's Node runtime and -dev images move together, in one pull request, with engines.node. renovate-bounds.json, which this file extends, holds them to the even Node majors engines.node admits; no rule here may set their allowedVersions, as a later rule would replace that one.",
-           "matchDatasources": ["docker"],
-           "matchPackageNames": ["dhi.io/node"],
-           "groupName": "DHI Node",
-           "commitMessagePrefix": "build:"
-         }
-         ```
-
-         The images are held to the Node majors `engines.node` admits,
-         never by a fixed regex: `go run ./cmd/divbast-pins` also writes
-         `renovate-bounds.json`, which step 3 moved to the root, from
-         `engines.node`, the even (LTS) majors the range admits, and
-         `-check` holds it there. Add
-         `github>divbast/<repository>//renovate-bounds` to
-         `renovate.json`'s `extends`, naming this repository, as Seerr's
-         does, so a new Node major is proposed once the app admits it,
-         and never before. The template's own `renovate.json` extends
-         none: the file is for the app. The app preset's post-upgrade
-         `divbast-pins` runs when `app/package.json`'s pnpm or
-         `engines.node` moves, so the bound moves with them. An app
-         built from an upstream has no `package.json` of its own, so its
-         upstream's manager runs `go run ./cmd/divbast-pins` as a
-         post-upgrade task, as Seerr's does (step 4), and the bound
-         moves with each release. An app that enables the native blocks also
-         adds Seerr's manager for the toolchain's DHI packages: the
-         headers package is not one of them, since the toolchain reads
-         its name and version from the `-dev` image's own Node.
-     11. Give the app's entry in divbast/infra `dhi = true`, which writes
-         the DHI login the workflows pass.
-1. **Names.** Pick the app's name, `<app>`: the image will be
-   `ghcr.io/divbast/<app>`. Set it in:
-   - `go.mod`'s module path, `github.com/divbast/<repository>`, and every
-     import of it, in `cmd/` and `internal/` and their tests, which a PHP
-     app no longer has;
-   - the justfile's `APP`, from which `IMAGE`, `ARCHIVE` and `PUBLISHED`
-     follow;
-   - the Containerfile: `TEMPLATE_VERSION`, renamed `<APP>_VERSION` and set
-     to the app's version, the `LABEL`s, and the paths below;
-   - a Go app's binary, `cmd/<app>`, and `/usr/local/bin/<app>` wherever
-     the Containerfile and `test/acceptance/contract_test.go` name it;
-   - a PHP app's health probe and its endpoint,
-     `rootfs/usr/local/bin/<app>-health` and
-     `rootfs/usr/local/share/<app>-health/`, `php/<app>.ini` and the
-     served tree, `/var/www/<app>`, everywhere each is named: the
-     Containerfile, the Caddyfile, `phpstan.neon`, the probe's messages
-     and `test/acceptance/contract_test.go`;
-   - a .NET app's probe, `cmd/divbast-template` and
-     `/usr/local/bin/divbast-template`, as `divbast-<app>`, everywhere it
-     is named: the Containerfile, the probe's messages and
-     `test/acceptance/contract_test.go`. The demo keeps its names,
-     `src/Template`, `Template.csproj` and `/app/bin/Template`, until step
-     6 replaces it with the app, whose project file's name is its
-     apphost's, and so PID 1's path;
-   - a Python app's probe, `cmd/divbast-template` and
-     `/usr/local/bin/divbast-template`, as `divbast-<app>`, everywhere it
-     is named: the Containerfile, the probe's messages and
-     `test/acceptance/contract_test.go`; and the app's tree,
-     `/app/template`, as `/app/<app>`, in the Containerfile and
-     `serverArgv`;
-   - a Node app's PID 1 and probe, `cmd/divbast-template` and
-     `/usr/local/bin/divbast-template`, as `divbast-<app>`, everywhere
-     it is named: the Containerfile, its messages and
-     `test/acceptance/contract_test.go`;
-   - `build.yml`'s `version-arg` and `description`;
-   - this README and `CLAUDE.md`.
-2. **The crons.** Give `renovate.yml`, `build.yml`'s daily slot and
-   `stall.yml`'s check times of their own, so that none starts with another
-   repository's: GitHub starts scheduled runs late and in batches, and runs
-   that share a minute start together. Pick `renovate.yml`'s minute from
-   the free ones in [Renovate times](#renovate-times) below, then add the
-   new repository's row to that table. Keep the order: Renovate, then the
-   daily slot, then the stall check. Update the comments that give the
-   times in Melbourne, and the neighbours' times.
-3. **The kill switch.** In `renovate.yml`, replace
-   `OCI_IMAGE_TEMPLATE_AUTOMERGE`, in the job and in the comment above it,
-   with the variable the app's entry in divbast/infra names, such as
-   `LIBRESPEED_AUTOMERGE`. Do the same in this README and `CLAUDE.md`.
-4. **The upstream pin.** Pin what the app is built from in the
-   Containerfile, by version and by digest or commit, and give it a
-   Renovate manager in `renovate.json` in the same change: a `customManagers`
-   entry for an `ARG` no `FROM` reads, and a `packageRules` entry naming its
-   labels and commit prefix. LibreSpeed's `renovate.json` and its fetch
-   stage are a worked example. A .NET app's fetch stage replaces the
-   backend stage's `COPY src/ ./`, as Prowlarr's does. A Python app's
-   replaces the fetch stage's `COPY app/ /app/template/`, as SABnzbd's
-   does. One built from an upstream that ships a `requirements.txt` names
-   it in `python/requirements.in`, by its one `-r` line at the commit
-   `ARG`, and Renovate's post-upgrade task for the upstream runs
-   `go run ./cmd/divbast-pins`, so the locks move with each release. A
-   Node app's replaces the fetch stage's `COPY app/…`, as Seerr's does.
-   In `cmd/divbast-pins/main.go`, its `-package` flag's default becomes
-   the upstream's `package.json` URL, its commit written as the ARG's
-   `${NAME}`, so the command stays `go run ./cmd/divbast-pins`, the one
-   divbast/ci's Renovate allows, and the upstream's post-upgrade task
-   runs it, so pnpm moves with each release; `test/packagejson` then
-   reads the upstream's files at that commit, as Seerr's `test/upstream`
-   does. An app that ships the upstream's files adds the upstream's
-   licence to the Containerfile's
-   `org.opencontainers.image.licenses` `LABEL`, as `CLAUDE.md` requires.
-   Which licence each file in the repository carries is REUSE's to say, by
-   its SPDX header, not this README's.
-5. **The contract.** Set what the app's confinement contract says, in
-   `test/acceptance/contract_test.go` and in the Containerfile alike, then
-   in the tables here and in `CLAUDE.md`, the Volume row among them: the
-   `/tmp` size, the paths `HealthOnly404` asks the health port to refuse,
-   PID 1's argv, the health command, `Exec`, a binary of the app's own
-   that runs to exit 0, and the `HEALTHCHECK` timings. An app
-   with a bootstrap keeps `PID1` as the server's argv, which the bootstrap
-   execs. The template leaves the contract's optional fields unset, and an
-   app may need them: `Mounts` for a volume, so an app with `/data` mounts
-   one there; `Env` for the environment the app reads; `ExtraTCPPorts` for
-   a listener past the two ports; `Ready` for what must be true before the
-   checks run, past both ports answering; `AppProbe`, a Go main package,
-   or `PHP`, an `app.php` run under the app's PHP, for probe subcommands
-   of the app's own; and `Scenario` to run the contract once for each
-   configuration it supports. Each is
-   documented on `contract.Config`, `go -C .ci doc ./contract Config`, and
-   divbast/ci's README, under "Go", says how the package reaches the suite.
-6. **The app.** Replace the page with the app, keeping `:8080` an
-   allowlist, and give the acceptance suite a test for each thing it
-   serves. Replace the page half of the probe, and add the app's own checks
-   to `/healthz`. A Go app replaces `internal/server`; a PHP app replaces
-   `public/index.php` and the Caddyfile's `:8080` routes, and lists every
-   PHP file the image ships in `phpstan.neon`'s `paths`; a .NET app
-   deletes the demo, `src/`, which its fetch stage replaced at step 4, and
-   names the app's project where the Containerfile names
-   `Template/Template.csproj`, and its apphost wherever `/app/bin/Template`
-   is named. A Python app deletes the demo, `app/`, which its fetch stage
-   replaced at step 4, names its entry point in the `ENTRYPOINT` and
-   `serverArgv`, lists what it installs in `python/requirements.in` and
-   what that leaves out in `python/pins.txt`, and runs
-   `go run ./cmd/divbast-pins`. With no Python of its own left, it also
-   drops ruff and ty, `python-lint`'s first line, `ruff.toml` and
-   `ty.toml`. A Node app deletes the demo, `app/`, which its fetch stage
-   replaced at step 4; names its entry point in
-   `cmd/divbast-template/main.go`'s `node` and in `serverArgv`'s
-   comment, the files and folders it writes in `/config` in `written`,
-   and what else it reads in the fixed environment and the
-   Containerfile's `ENV`; replaces the probe's two halves with its own;
-   lists in `test/packagejson`'s `builtByApp` the packages its
-   `package.json` lets build; and, for native modules, enables the
-   Containerfile's three native blocks, as their comments say, naming
-   the packages in `NAMES`. Its build, if it has one, goes in a stage of
-   its own where the Containerfile's comment says.
-7. **A PHP app's own binary.** A Go or .NET app skips this. Add the app to
-   divbast/frankenphp in one pull request there:
-   - `apps/<app>.env`, holding each of `PHP_EXTENSIONS`,
-     `PHP_EXTENSION_LIBS`, `EXPECTED_EXTENSIONS` and
-     `REQUIRED_GD_FEATURES` exactly once. The first three must not be
-     empty; `REQUIRED_GD_FEATURES` is empty for an app without gd.
-     `EXPECTED_EXTENSIONS` is every module the binary loads, in lower case;
-   - `<app>` in both `app:` lists in `.github/workflows/build.yml`, the
-     `build` job's matrix (`app: [baikal, librespeed]`) and the `publish`
-     job's;
-   - a `slots-<app>` job, named `slots (<app>)`, in
-     `.github/workflows/stall.yml`, as `slots-baikal` is, with
-     `published: ghcr.io/divbast/frankenphp:<app>`;
-   - `<app>` in the list that `TestRepositoryApps`, in
-     `internal/appenv/appenv_test.go`, expects:
-     `[]string{"baikal", "librespeed"}`;
-   - frankenphp's README: a row for `:<app>` in its table of tags, and the
-     app's entry in its list of the C libraries each app builds that spc
-     takes from their newest release.
-
-   Once that merges and `ghcr.io/divbast/frankenphp:<app>` is published,
-   point the Containerfile's one `COPY --from=` at it by that digest. Until
-   then the app can keep building on `:baikal`: CI verifies the
-   attestation of any divbast/frankenphp binary.
-8. **The publish switch.** In `build.yml`'s `publish` job, set `image` to
-   `ghcr.io/divbast/<app>` and remove `rehearse: true`. Do this once the app
-   is ready to publish, not before: it is what lets the first image reach
-   `ghcr.io/divbast/<app>` and creates the package. Until then each daily
-   slot's publish job fails by design, because divbast/ci rehearses only
-   in `divbast/oci-image-template`, so a repository made from the template
-   that keeps `rehearse: true` goes red at its publish job. Once that is on
-   `main`, publish once by the button: run `build` from `main` by hand.
-   Confirm that the package is public. The run's last step pulls both tags
-   as an anonymous client, and fails while the package is private; a
-   package that starts private is made public in its settings, and the
-   button run again. **Then** turn slots on in `stall.yml`: remove its
-   `checks` line, whose default runs every check ci's `stall.yml` has
-   (open, stuck, renovate, slots, lookups, starved and flaky), and add
-   `published: ghcr.io/divbast/<app>:latest` under its `with`. A
-   repository that sets its own list adds `starved` and `flaky` to it.
-   LibreSpeed's `stall.yml` is that shape: `published` alone. In that
-   order: until the image is public, slots count every slot run since the
-   repository was made as a lost slot. Then rewrite what says the app
-   rehearses: this README's opening, "Running", where it says there is no
-   published image, and "Publishing"; `CLAUDE.md`'s opening, where it says
-   the app publishes nothing to ghcr.io, and its bullet on the rehearsal;
-   and the comment above `rehearse` in `build.yml`. The one above `checks`
-   in `stall.yml` goes with that line.
-9. **The organisation's profile.** Add the image's row to the table in
-   divbast/.github's profile README.
+A new major of divbast/ci and a raise of `go.mod`'s `go` line wait for
+approval on the Dependency Dashboard first.
 
 ### Renovate times
 
@@ -688,34 +759,30 @@ the last one and before its own daily slot.
 | prowlarr | 17:29 | sabnzbd | 17:36 |
 | calibre | 17:43 | pisati | 17:50 |
 | bazarr | 17:57 | native-tools | 18:04 |
-| seerr | 18:11 | | |
+| seerr | 18:11 | chromium | 18:18 |
+| changedetection | 18:25 | | |
 
 ## Development
 
 - `just setup` fetches divbast/ci into `.ci/` at the commit the workflows
-  pin, then installs the pinned toolchain from `mise.toml` and PHPStan,
-  for the PHP layer, from `layers/php/composer.lock`. PHP and Composer
-  come from the host.
+  pin, then installs the pinned toolchain from `mise.toml`.
+- `just build` builds the image, `localhost/changedetection:dev`, without
+  verifying the images it builds from; `just ci-tools &&
+  .ci/bin/divbast-verify-images` does, with `DHI_USERNAME` and `DHI_TOKEN`
+  set.
+- `just test` builds, then runs the acceptance suite against the image,
+  under `ENGINE`, docker unless it says podman. The browser tests need
+  the Chromium image `test/acceptance/testdata/images.Dockerfile` names,
+  and the plugin test Docker Hardened Images' Python `-dev` image, so log
+  in to dhi.io first.
+- `just lint` runs every lint gate, and needs a running Docker daemon
+  logged in to dhi.io, for `docker build --check`, and the network, for
+  the locks' check, which reads PyPI, GitHub and npm.
+- `go run ./cmd/divbast-pins` writes the Python locks again;
+  `go run ./cmd/divbast-pins -check` fails when they are out of date.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
-  so must it for `just ci`. CI runners already have it.
-- `just build` builds the image locally, without verifying the images it
-  builds from; `just ci-tools && .ci/bin/divbast-verify-images` does, with
-  cosign from `mise.toml`, and gh 2.102.0 or newer for a FrankenPHP
-  binary. With `-containerfile` and a layer's Containerfile,
-  `layers/dotnet/Containerfile`, `layers/python/Containerfile` or
-  `layers/node/Containerfile`, and `DHI_USERNAME` and `DHI_TOKEN` set,
-  it verifies that layer's.
-- `just test` builds, then runs the acceptance suite against the image,
-  under `ENGINE`, docker unless it says podman.
-- `just lint` runs every lint gate, and needs a running Docker daemon, for
-  `docker build --check`, logged in to dhi.io for the .NET, Python and
-  Node layers' images, which it reads and, for the .NET layer, runs; and
-  the network, since `python-lint` checks the Python layer's locks
-  against PyPI, and `node-lint` the Node layer's pnpm pin against the
-  npm registry. `python-lint` also runs ruff and ty over the layer's
-  demo, and `node-lint` the Node layer's Go tests, ShellCheck and shfmt
-  over its check scripts, hadolint and `docker build --check`.
+  so must it for `just ci`.
 - `just ci` runs every gate, the scan included. Run it before committing.
 
 The recipes that call GitHub, pinact's and zizmor's, read a fine-grained

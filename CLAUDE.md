@@ -5,18 +5,18 @@
 
 [changedetection.io](https://github.com/dgtlmoon/changedetection.io), which
 watches web pages for changes and sends notifications, in a container image
-that will run at zero Linux capabilities, with no new privileges, on a
+that runs at zero Linux capabilities, with no new privileges, on a
 read-only root filesystem as uid 65532, with no shell. It is built on
 Docker Hardened Images' Python, from upstream's release tag by commit, with
 every Python package locked by sha256. Pages that need a browser are
 fetched through `ghcr.io/divbast/chromium`, which divbast publishes from
 `divbast/chromium-oci-image`.
 
-The image will be `ghcr.io/divbast/changedetection`. The Containerfile
-builds the app, its Python packages, OpenCV and Playwright; the image's
-own PID 1 and its acceptance suite are still to come, and the publish
-job rehearses, so nothing reaches ghcr.io. The organisation's settings,
-rulesets and Renovate wiring live in `divbast/infra`.
+The image is `ghcr.io/divbast/changedetection`, tagged with upstream's
+version and `latest`. Its PID 1, `divbast-changedetection serve`, checks
+its settings and `/datastore`, makes the browser's address from the
+token, and runs the app. The organisation's settings, rulesets and
+Renovate wiring live in `divbast/infra`.
 
 ## CRITICAL: Git Commit Message Format
 
@@ -48,15 +48,69 @@ this project's one record of LLM involvement.
 
 ## The confinement contract
 
-To be written once the image is built and measured: the port, the data
-directory, the size of `/tmp`, the processes, the health check and the stop
-time. Until then, the tests in `test/acceptance` hold the template demo to
-divbast's usual contract: no capabilities, no new privileges, a read-only
-root, uid 65532, no shell and no package manager.
+| Property | Value |
+|---|---|
+| Capabilities | **none** (`--cap-drop ALL`) |
+| Privileges | **no new ones** (`--security-opt no-new-privileges`), under the engine's default seccomp filter |
+| Root filesystem | **read-only** |
+| User | uid/gid **65532**, never root |
+| Port | **5000**, on `::` (`0.0.0.0` where the kernel has no IPv6); a user's `LISTEN_HOST` wins. Nothing else listens |
+| tmpfs required | exactly one: `/tmp`, **2 GiB**, `noexec,nosuid,nodev`, which the suite gives every container (`tmpfsSize`) |
+| Writable | `/datastore`, a volume, uid 65532's, and `/tmp`. No `VOLUME` |
+| Shell, package manager | **none**; DHI's Python runtime ships pip, which nothing runs |
+| Processes | PID 1 `divbast-changedetection serve`; under it `/app/venv/bin/python /app/changedetection.py -d /datastore`, and what it starts: `pdftohtml`, the processes of its process pool, Playwright's driver on DHI's Node. PID 1 reaps every orphan |
+| Healthy | `divbast-changedetection health`: `GET /login` answers **200**, over HTTPS when `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE` are both set; 5000 listened on, on every address. `HEALTHCHECK` every 30 s, timeout 10 s, start period 60 s, 3 retries |
+| Stop | SIGTERM or SIGINT: one SIGTERM to the app; exit 0 when it ends as a stop; after **8 s** (`supervise.StopBound`), SIGKILL to its process group and exit 137 |
+| Outbound | what the user sets up; upstream's two example watches on a new datastore. The version check is off (`DISABLE_VERSION_CHECK=true`) |
+| Browser | `CHROMIUM_TOKEN_FILE` or `CHROMIUM_TOKEN` (at least 32 characters), `CHROMIUM_HOST` (`chromium`), `CHROMIUM_PORT` (`3000`) make `PLAYWRIGHT_DRIVER_URL`; a user's `PLAYWRIGHT_DRIVER_URL` wins; with none, pages are fetched without a browser |
+
+- **The token is visible to the app's users, by decision.** The app
+  writes the whole browser URL, token included, to its log, and shows it
+  to every logged-in user in its fetcher choices; upstream is not
+  patched. The README says so, and to keep the browser on a network only
+  the app shares, and advises `LOGGER_LEVEL=INFO`. Never claim the token
+  guards against the app's own users
+- **`EXTRA_PACKAGES` is refused**, in one line pointing to the README's
+  plugin recipe, `test/acceptance/testdata/plugin/Containerfile`, which
+  the README copies word for word and `TestPluginRecipe` builds as it is.
+  A change to one changes the other
+- **A stop during a check that is still fetching outlasts the bound.**
+  Upstream's shutdown waits for the fetch's thread, and a fetch of a site
+  that never answers takes `DEFAULT_SETTINGS_REQUESTS_TIMEOUT` (45 s) for
+  each of upstream's retries: measured 5 min 42 s with the app alone. PID
+  1 then kills it at 8 s and exits 137. What the app saved stays saved
+- **Every operator line is the approved text.** PID 1's lines are
+  `divbast-changedetection: <what happened>: <what to do>`, on stderr; the
+  probe's are `<check>: <reason>`. `cmd/divbast-changedetection`'s tests
+  hold each, and the suite matches the ones a container prints as whole
+  lines
+- **Nothing may add a shell or a package manager to the final image.** The
+  patching of what the DHI packages bring moves to the images' rebuilds,
+  which only Renovate collects
 
 ## Measured facts
 
-To be written once the image is built and measured.
+Measured on arm64 (Apple Silicon, OrbStack, Docker 29.8) by a throwaway
+test sampling `/tmp` with `statvfs` every 10 ms; amd64 under emulation on
+the same machine.
+
+- **Image**: arm64 1,275,160,092 bytes unpacked, about 305 MB
+  compressed; amd64 about 314 MB compressed
+- **`/tmp`**: nothing written by a 400-page PDF watch, Playwright
+  screenshots of a 20,000-pixel page or the OpenCV comparison. A restore
+  is what fills it: werkzeug keeps the upload there, then upstream
+  unpacks the whole backup there (`MAX_RESTORE_UPLOAD_MB` 256,
+  `MAX_RESTORE_DECOMPRESSED_MB` 1024 by default). Peaks: 253 MiB for a
+  backup of 250 MB that does not compress; **1,082 MiB** for one that
+  unpacks to 1,000 MB; 515 MiB for a 540 MB upload the app then refused
+  as too large. 2 GiB is about twice the 1,082
+- **Stop**: idle 0.87–1.13 s; after PDF and restock checks 0.32–1.23 s;
+  during a fetch from a site that never answers, PID 1's SIGKILL at
+  8.2 s and exit 137, where the app alone took 5 min 42 s
+- **amd64**, under emulation: the same `/tmp` peaks, 0 bytes for the
+  PDF and screenshot work and 1,082 MiB for the 1,000 MB restore, with
+  272 MiB for the 250 MB one; idle stops 0.51–0.59 s, stops just after
+  checks 0.98–0.99 s, and the same forced stop at 8.2 s, with 137
 
 ## Updates and publishing
 
@@ -137,6 +191,13 @@ To be written once the image is built and measured.
   `PLAYWRIGHT_COMMIT`. Its driver is npm's `playwright-core` at the
   `driver_version` playwright-python's `setup.py` names, which is not the
   Python package's own version, checked by the sha512 the tool writes
+- **Playwright's tags and requirements bound Renovate too.** The image
+  builds Playwright from its tag, so no lock holds its metadata:
+  `renovate-bounds.json` also holds playwright-python's tags to the range
+  upstream's Dockerfile asks of `playwright` (`PlaywrightTags`, as a tag
+  pattern), and the lock's pyee and greenlet to what its
+  `pyproject.toml` requires at `PLAYWRIGHT_COMMIT` (`PlaywrightAsker`).
+  Both follow in the pull request that moves upstream or the tag
 - **Nothing resolves dependencies.** Every package is named in the locks,
   and the build's `pip check` fails on one that is not. A source build's
   own requirements are in its source release alone, so a bound on one is
@@ -200,10 +261,37 @@ To be written once the image is built and measured.
   it to be accepted
 - REUSE-compliant SPDX headers on every file; this repository's licence is
   **BSD-2-Clause**. JSON and lock files carry theirs in `.license` sidecars
+- **The licences label is what the image ships, checked in the build.**
+  The Containerfile's `LICENSES` names every licence of what the image
+  adds to DHI's Python: this repository's, changedetection.io's, Go's,
+  each Python package's and the crates their dist-info SBOMs list, the
+  npm packages Playwright's driver bundles, every `License:` of each
+  added DHI package's copyright file, Node's LICENSE at its release, and
+  the poppler carrier's SBOM. The libcheck stage's
+  `build/check-licences.py` reads them from the tree and fails the build,
+  printing the expression to set, unless `LICENSES` is exactly them, in
+  order. `build/licences.json` holds what declares no SPDX expression,
+  each read from its licence files by hand: a Python package's, held to
+  the metadata it had when read; a Debian `License:` name; a copyright
+  file that is not machine-readable, held to its sha256; Node's
+  components. So a lock change that brings a new licence, or new
+  metadata, fails until someone reads it. `build/licences_test.go` runs
+  the check against fixtures, with the host's `python3`, and sees each
+  way it can fail fail
 - **The acceptance suite is Go, on divbast/ci's harness.** Every
   container it starts runs under `harness.Contract`, the exact confinement
   the contract claims, so a check can never pass under looser settings
-  than the image ships with
+  than the image ships with. Each test gets its own `--internal` network,
+  with the fakes (`test/acceptance/fakes`, Go, built through the
+  harness's probe build, from the image under test) answering as the
+  watched site, the Apprise receiver, a proxy, and upstream's example and
+  version-check hosts; the browser tests add `ghcr.io/divbast/chromium`
+  at the digest `testdata/images.Dockerfile` pins, which Renovate moves,
+  with its own seccomp profile and token. Waits end on what the API says
+  of a check (`check_count`, `checking_now`), never on time, and a test
+  stops the app only once it is idle (`idle()`). Requests go from inside
+  the container, through the image's Python, and the redactor hides the
+  API key, the feed token and the browser's token from every log
 - **Go is modern and idiomatic, and linted strictly**, under ci's
   `go/golangci.yml`. Bash is for what is short and will stay so: the
   justfile's recipes. A check that runs inside a Containerfile build stage
