@@ -385,3 +385,31 @@ func TestPortRefused(t *testing.T) {
 		t.Errorf("serve() with PORT empty = %d, %d starts, %q; want 0, one", code, r.calls, stderr.String())
 	}
 }
+
+// TestDatastoreOtherErrors: the chown hint is for a refusal of permission
+// alone. A full disk, a quota or an I/O error is not the owner's to fix,
+// so the line names the path and the reason, and nothing more.
+func TestDatastoreOtherErrors(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		path string
+		err  error
+		want string
+	}{
+		{
+			"/datastore", &fs.PathError{Op: "open", Path: "/datastore/.divbast-write-check-1", Err: syscall.ENOSPC},
+			"changedetection.io cannot write /datastore: no space left on device",
+		},
+		{"/datastore", syscall.EDQUOT, "changedetection.io cannot write /datastore: " + syscall.EDQUOT.Error()},
+		{"/datastore/secret.txt", syscall.EIO, "changedetection.io cannot write /datastore/secret.txt: input/output error"},
+	} {
+		if got := cannotWrite(tt.path, "/datastore", tt.err).Error(); got != tt.want {
+			t.Errorf("cannotWrite(%s, %v) = %q, want %q", tt.path, tt.err, got, tt.want)
+		}
+	}
+	for _, err := range []error{syscall.EACCES, syscall.EPERM} {
+		if got := cannotWrite("/datastore", "/datastore", err).Error(); !strings.Contains(got, "chown -R") {
+			t.Errorf("cannotWrite(%v) = %q, want the chown hint", err, got)
+		}
+	}
+}

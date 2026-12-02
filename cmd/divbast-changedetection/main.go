@@ -284,7 +284,8 @@ func writable(dir string) error {
 // which the running user cannot write, as err says. On a read-only file
 // system, which a mount with ro is, and the image's own root where
 // nothing is mounted, no owner can write, so it says to mount it
-// writable. Otherwise it says how to give the datastore to the user.
+// writable. On a refusal of permission it says how to give the datastore
+// to the user; any other reason it names alone.
 func cannotWrite(path, dir string, err error) error {
 	if errors.Is(err, syscall.EROFS) {
 		fix := "mount a writable volume or folder there, not a read-only one"
@@ -292,6 +293,12 @@ func cannotWrite(path, dir string, err error) error {
 			fix = "mount it writable, not read-only"
 		}
 		return fmt.Errorf("changedetection.io cannot write %s: it is on a read-only file system: %s: %w", path, fix, reason(err))
+	}
+	// Only a refusal is the owner's to fix: a full disk, a quota or an
+	// I/O error is not, and the chown hint would send the operator the
+	// wrong way
+	if !errors.Is(err, syscall.EACCES) && !errors.Is(err, syscall.EPERM) {
+		return fmt.Errorf("changedetection.io cannot write %s: %w", path, reason(err))
 	}
 	what := "it"
 	if path != dir {
