@@ -10,7 +10,7 @@ ARG TEMPLATE_VERSION=0.2.0
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 # The newest stable Go, by digest. Only the binary leaves this stage.
-FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS build
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 ARG TEMPLATE_VERSION
 WORKDIR /src
 # go.mod's replace names ./.ci, which the build context leaves out: the app
