@@ -44,7 +44,7 @@ const PlaywrightRepository = "microsoft/playwright-python"
 // Renovate would propose a tag outside that range, whose pull request
 // this tool then fails. It follows upstream's range, in upstream's own
 // pull request.
-func PlaywrightTags(ctx context.Context, src Sources, cf []byte) (TagBound, error) {
+func PlaywrightTags(ctx context.Context, src *Sources, cf []byte) (TagBound, error) {
 	dockerfileURL, err := Expand(cf, src.GitHub+upstreamDockerfile)
 	if err != nil {
 		return TagBound{}, err
@@ -131,7 +131,7 @@ func DriverVersion(setup []byte) (string, error) {
 //     gives for that playwright-core release.
 //
 // Every failed check is an error, all of them joined.
-func Beside(ctx context.Context, src Sources, cf []byte, pins []Pin, locked []Locked, envs []MarkerEnv) ([]byte, error) {
+func Beside(ctx context.Context, src *Sources, cf []byte, pins []Pin, locked []Locked, envs []MarkerEnv) ([]byte, error) {
 	dockerfileURL, err := Expand(cf, src.GitHub+upstreamDockerfile)
 	if err != nil {
 		return nil, err
@@ -341,7 +341,7 @@ func SetScopeBackends(pinsTxt []byte, scope string, project []byte) []byte {
 
 // playwrightProjectFile fetches playwright-python's pyproject.toml at the
 // Containerfile cf's PLAYWRIGHT_COMMIT, and returns it and its URL.
-func playwrightProjectFile(ctx context.Context, src Sources, cf []byte) (project []byte, where string, err error) {
+func playwrightProjectFile(ctx context.Context, src *Sources, cf []byte) (project []byte, where string, err error) {
 	where, err = Expand(cf, src.GitHub+playwrightProject)
 	if err != nil {
 		return nil, "", err
@@ -408,7 +408,7 @@ func backendsMeet(project []byte, where string, pins []Pin, scope string, envs [
 // npmSHA512 returns the sha512, in hex, of the tarball of name's release
 // version, from the registry's dist.integrity, which npm never lets
 // change for a published release.
-func npmSHA512(ctx context.Context, src Sources, name, version string) (string, error) {
+func npmSHA512(ctx context.Context, src *Sources, name, version string) (string, error) {
 	u := src.NPM + "/" + url.PathEscape(name) + "/" + url.PathEscape(version)
 	body, err := get(ctx, src.Client, u, src.Delays)
 	if err != nil {

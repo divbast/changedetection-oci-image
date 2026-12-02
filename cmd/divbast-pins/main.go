@@ -102,13 +102,18 @@ const name = "divbast-pins"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], pins.DefaultSources(), os.Stdout, os.Stderr)
+	src := pins.DefaultSources()
+	// Only FollowUpstreamPlaywright asks GitHub's API, and only when
+	// upstream moved its Playwright range; a token, when the caller gives
+	// one, lifts the anonymous rate limit
+	src.API.Token = os.Getenv("GITHUB_TOKEN")
+	code := run(ctx, os.Args[1:], &src, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
 // run is the command, reading upstream from src.
-func run(ctx context.Context, args []string, src pins.Sources, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, src *pins.Sources, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	check := flags.Bool("check", false, "write nothing; print a diff of each stale file, and exit 1 if any is")

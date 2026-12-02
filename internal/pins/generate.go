@@ -62,6 +62,16 @@ type Sources struct {
 	// https://raw.githubusercontent.com does, and NPM is the npm
 	// registry's API.
 	GitHub, NPM string
+	// API is GitHub's REST API, which FollowUpstreamPlaywright asks for
+	// playwright-python's tags.
+	API *GitHubAPI
+}
+
+// GitHubAPI is GitHub's REST API at Base, asked with Token when it is
+// set, and the clock a tag's age is read against, Now, time.Now when nil.
+type GitHubAPI struct {
+	Base, Token string
+	Now         func() time.Time
 }
 
 // DefaultSources are the public servers.
@@ -70,6 +80,7 @@ func DefaultSources() Sources {
 	return Sources{
 		PyPI: &PyPI{Base: "https://pypi.org", Client: c}, Client: c,
 		GitHub: "https://raw.githubusercontent.com", NPM: "https://registry.npmjs.org",
+		API: &GitHubAPI{Base: "https://api.github.com"},
 	}
 }
 
@@ -92,15 +103,17 @@ const fetchers = 8
 //     that upstream or a package of either lock bounds, as Bounds says,
 //     so Renovate proposes no version of it the build would refuse,
 //     Playwright's requirements among them, as PlaywrightAsker gives them,
-//     one that holds playwright-python's tags to the range upstream's
+//     and one that holds playwright-python's tags to the range upstream's
 //     Dockerfile asks of playwright, as PlaywrightTags says;
 //   - pins.txt, with each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
 //     version, as SetScopeBackends writes it, and each pin for another
 //     package's build alone at the version that package's locked source
 //     release asks for with == in its [build-system];
-//   - the Containerfile, with the Playwright driver's version and
-//     checksum Beside writes, after its checks of what upstream's
+//   - the Containerfile, with PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT
+//     moved into the range upstream's Dockerfile asks for when they are
+//     outside it, as FollowUpstreamPlaywright says, and the Playwright
+//     driver's version and checksum Beside writes, after its checks of what upstream's
 //     Dockerfile installs beside its requirements;
 //   - ty.toml, when root has one, with its python-version the
 //     Containerfile's Python, so ty checks the app's own code against
@@ -110,7 +123,7 @@ const fetchers = 8
 // yanked release the requirements pin with ==, which the lock keeps.
 //
 // The same pins and the same upstream give the same bytes.
-func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][]byte, notes []string, err error) {
+func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string][]byte, notes []string, err error) {
 	cf, err := root.ReadFile(ContainerfilePath)
 	if err != nil {
 		return nil, nil, err
@@ -118,6 +131,16 @@ func Generate(ctx context.Context, src Sources, root *os.Root) (out map[string][
 	args, err := ReadArgs(cf)
 	if err != nil {
 		return nil, nil, err
+	}
+	// A changedetection.io release can move the range of Playwright its
+	// Dockerfile asks for; its own pull request then moves Playwright
+	// into it, and everything below reads the new commit
+	cf, moved, err := FollowUpstreamPlaywright(ctx, src, cf)
+	if err != nil {
+		return nil, nil, err
+	}
+	if moved != "" {
+		notes = append(notes, moved)
 	}
 	ty, err := root.ReadFile(TyPath)
 	switch {
@@ -378,7 +401,7 @@ type list struct {
 // locks the same requirements; and requirements.in's own lines, when it has
 // any. The -r line's file comes first. A requirements.in with two -r lines
 // is an error.
-func requirements(ctx context.Context, src Sources, root *os.Root, cf []byte) ([]list, error) {
+func requirements(ctx context.Context, src *Sources, root *os.Root, cf []byte) ([]list, error) {
 	in, err := root.ReadFile(RequirementsPath)
 	if err != nil {
 		return nil, err
@@ -465,7 +488,7 @@ type project struct {
 // always: Playwright's from playwright-python's tag, each other's from
 // the source release the lock takes of it, checked against its sha256. A
 // scope the lock builds no source release of is an error.
-func scopeProjects(ctx context.Context, src Sources, c *PyPI, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
+func scopeProjects(ctx context.Context, src *Sources, c *PyPI, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
 	text, where, err := playwrightProjectFile(ctx, src, cf)
 	if err != nil {
 		return nil, err

@@ -45,7 +45,10 @@ var tagSpec = regexp.MustCompile(`^(~=|==)(\d+)\.(\d+)(?:\.(\d+|\*))?$`)
 // TagPattern returns spec, a PEP 440 specifier, as a regular expression
 // of the tags it admits, with or without a leading v, as Renovate's
 // allowedVersions takes one: ~=1.56.0 admits 1.56.*, ~=1.56 admits 1.*,
-// ==1.56.* admits 1.56.*, and ==1.56.2 that release alone. Any other
+// ==1.56.* admits 1.56.*, and ==1.56.2 that release alone. Its lower
+// edge is the series' first release, so ~=1.56.3 admits 1.56.0 to
+// 1.56.2 too: Renovate never proposes one older than the pin, and
+// Generate's own check refuses a pin below the specifier. Any other
 // specifier is an error, since a tag pattern could not hold Renovate to
 // it.
 func TagPattern(spec string) (string, error) {

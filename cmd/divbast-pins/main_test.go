@@ -157,7 +157,7 @@ func (f filesTo) RoundTrip(r *http.Request) (*http.Response, error) {
 // servers stands in for GitHub and PyPI, on one server that speaks TLS,
 // with each release in yanked yanked on PyPI, for broken metadata. It
 // returns the sources and the server's URL.
-func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
+func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 	t.Helper()
 	release := func(files ...string) []map[string]any {
 		out := make([]map[string]any, 0, len(files))
@@ -230,7 +230,7 @@ func servers(t *testing.T, yanked ...string) (src pins.Sources, base string) {
 	}))
 	t.Cleanup(srv.Close)
 	client := &http.Client{Transport: filesTo{srv: srv, next: srv.Client().Transport}}
-	return pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: client}, Client: client, GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
+	return &pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: client}, Client: client, GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
 }
 
 // repo writes a repository holding the Containerfile, pins.txt, and
@@ -264,7 +264,7 @@ func read(t *testing.T, dir, name string) string {
 
 // runIn runs the command in dir, and returns its exit code, stdout and
 // stderr.
-func runIn(t *testing.T, src pins.Sources, dir string, args ...string) (code int, stdout, stderr string) {
+func runIn(t *testing.T, src *pins.Sources, dir string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errs bytes.Buffer
 	code = run(t.Context(), append([]string{"-C", dir}, args...), src, &out, &errs)
@@ -605,7 +605,7 @@ func TestNestedExtras(t *testing.T) {
 func TestUsage(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
-	if code := run(t.Context(), []string{"extra"}, pins.Sources{}, &stdout, &stderr); code != 2 {
+	if code := run(t.Context(), []string{"extra"}, &pins.Sources{}, &stdout, &stderr); code != 2 {
 		t.Errorf("run(extra) = %d, want 2", code)
 	}
 }

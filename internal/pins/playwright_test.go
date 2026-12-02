@@ -89,7 +89,7 @@ var playwrightLocked = []Locked{{Name: "pyee", Version: "13.0.1"}, {Name: "green
 
 // beside runs Beside with the lock's pyee and greenlet, for the image's
 // Python.
-func beside(t *testing.T, src Sources, cf []byte, pins []Pin) ([]byte, error) {
+func beside(t *testing.T, src *Sources, cf []byte, pins []Pin) ([]byte, error) {
 	t.Helper()
 	return Beside(t.Context(), src, cf, pins, playwrightLocked, DistEnvs("3.15.2"))
 }
@@ -154,7 +154,7 @@ func TestPlaywrightCoreHashWritten(t *testing.T) {
 		playwrightCF("1.56.0", "", ""),
 		playwrightCF("1.56.0", "1.55.0", strings.Repeat("0", 128)),
 	} {
-		got, err := beside(t, src, cf, opencvPins(t, "4.13.0.92"))
+		got, err := beside(t, &src, cf, opencvPins(t, "4.13.0.92"))
 		if err != nil {
 			t.Fatalf("Beside() = %v", err)
 		}
@@ -169,7 +169,7 @@ func TestPlaywrightCoreHashWritten(t *testing.T) {
 func TestPlaywrightOutsideUpstreamRange(t *testing.T) {
 	t.Parallel()
 	src := githubAndNPM(t, dockerfileFixture)
-	_, err := beside(t, src, playwrightCF("1.57.0", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92"))
+	_, err := beside(t, &src, playwrightCF("1.57.0", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92"))
 	if err == nil || !strings.Contains(err.Error(), "1.57.0") || !strings.Contains(err.Error(), "~=1.56.0") {
 		t.Errorf("Beside() with Playwright 1.57.0 = %v; want an error naming 1.57.0 and ~=1.56.0", err)
 	}
@@ -181,11 +181,11 @@ func TestOpenCVOutsideUpstreamRange(t *testing.T) {
 	t.Parallel()
 	src := githubAndNPM(t, dockerfileFixture)
 	cf := playwrightCF("1.56.0", "1.56.1", driverSHA512())
-	_, err := beside(t, src, cf, opencvPins(t, "4.8.0.74"))
+	_, err := beside(t, &src, cf, opencvPins(t, "4.8.0.74"))
 	if err == nil || !strings.Contains(err.Error(), "4.8.0.74") || !strings.Contains(err.Error(), ">=4.8.0.76") {
 		t.Errorf("Beside() with OpenCV 4.8.0.74 = %v; want an error naming 4.8.0.74 and >=4.8.0.76", err)
 	}
-	if _, err = beside(t, src, cf, nil); err == nil || !strings.Contains(err.Error(), "opencv-python-headless") {
+	if _, err = beside(t, &src, cf, nil); err == nil || !strings.Contains(err.Error(), "opencv-python-headless") {
 		t.Errorf("Beside() with no OpenCV pin = %v; want an error naming opencv-python-headless", err)
 	}
 }
@@ -211,7 +211,7 @@ func TestUpstreamRangeReadFromDockerfile(t *testing.T) {
 	// The range moved with upstream: the tool reads the Dockerfile at the
 	// commit the Containerfile pins, not a range of its own
 	src := githubAndNPM(t, strings.Replace(dockerfileFixture, "playwright~=1.56.0", "playwright~=1.57.0", 1))
-	if _, err := beside(t, src, playwrightCF("1.57.2", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92")); err != nil {
+	if _, err := beside(t, &src, playwrightCF("1.57.2", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92")); err != nil {
 		t.Errorf("Beside() with Playwright 1.57.2 against upstream's ~=1.57.0 = %v; want nil", err)
 	}
 }
@@ -233,7 +233,7 @@ func TestDriverVersion(t *testing.T) {
 func TestPlaywrightVersionEmpty(t *testing.T) {
 	t.Parallel()
 	src := githubAndNPM(t, dockerfileFixture)
-	_, err := beside(t, src, playwrightCF("", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92"))
+	_, err := beside(t, &src, playwrightCF("", "1.56.1", driverSHA512()), opencvPins(t, "4.13.0.92"))
 	if err == nil || !strings.Contains(err.Error(), "PLAYWRIGHT_VERSION") {
 		t.Errorf("Beside() with an empty PLAYWRIGHT_VERSION = %v; want an error naming it", err)
 	}
@@ -256,19 +256,19 @@ func TestPlaywrightRequirementsMet(t *testing.T) {
 		{"pyee-too-new", []Locked{{Name: "pyee", Version: "14.0.0"}, {Name: "greenlet", Version: "3.5.6"}}, []string{"pyee 14.0.0", ">=13,<14"}},
 		{"greenlet-missing", []Locked{{Name: "pyee", Version: "13.0.1"}}, []string{"greenlet", "pins.txt"}},
 	} {
-		_, err := Beside(t.Context(), src, cf, opencvPins(t, "4.13.0.92"), tt.locked, envs)
+		_, err := Beside(t.Context(), &src, cf, opencvPins(t, "4.13.0.92"), tt.locked, envs)
 		for _, w := range tt.want {
 			if err == nil || !strings.Contains(err.Error(), w) {
 				t.Errorf("%s: Beside() = %v; want an error naming %q", tt.name, err, w)
 			}
 		}
 	}
-	if _, err := Beside(t.Context(), src, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, envs); err != nil {
+	if _, err := Beside(t.Context(), &src, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, envs); err != nil {
 		t.Errorf("Beside() with pyee 13.0.1 and greenlet 3.5.6 = %v; want nil", err)
 	}
 	// A pyproject.toml that names no dependencies is refused, not read as none
 	bare := githubAndNPMWith(t, dockerfileFixture, "[project]\nname = \"playwright\"\n")
-	if _, err := Beside(t.Context(), bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, envs); err == nil || !strings.Contains(err.Error(), "dependencies") {
+	if _, err := Beside(t.Context(), &bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, envs); err == nil || !strings.Contains(err.Error(), "dependencies") {
 		t.Errorf("Beside() with no dependencies list = %v; want an error naming it", err)
 	}
 }
@@ -306,7 +306,7 @@ func TestPlaywrightBuildBackends(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = Beside(t.Context(), src, cf, pins, playwrightLocked, DistEnvs("3.15.2"))
+		_, err = Beside(t.Context(), &src, cf, pins, playwrightLocked, DistEnvs("3.15.2"))
 		for _, w := range tt.want {
 			if err == nil || !strings.Contains(err.Error(), w) {
 				t.Errorf("%s: Beside() = %v; want an error naming %q", tt.name, err, w)
@@ -318,23 +318,23 @@ func TestPlaywrightBuildBackends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Beside(t.Context(), src, cf, pins, playwrightLocked, DistEnvs("3.15.2")); err != nil {
+	if _, err = Beside(t.Context(), &src, cf, pins, playwrightLocked, DistEnvs("3.15.2")); err != nil {
 		t.Errorf("Beside() with build.lock's setuptools 80.9.0 = %v; want nil", err)
 	}
 	// A pyproject.toml with no [build-system] requires is refused
 	bare := githubAndNPMWith(t, dockerfileFixture, "[project]\nname = \"playwright\"\ndependencies = [\"pyee>=13,<14\", \"greenlet>=3.1.1\"]\n")
-	if _, err = Beside(t.Context(), bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
+	if _, err = Beside(t.Context(), &bare, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
 		t.Errorf("Beside() with no [build-system] requires = %v; want an error naming it", err)
 	}
 	// playwright-python writes its pyproject.toml with CRLF line ends
 	crlf := githubAndNPMWith(t, dockerfileFixture, strings.ReplaceAll(pyproject, "\n", "\r\n"))
-	if _, err = Beside(t.Context(), crlf, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err != nil {
+	if _, err = Beside(t.Context(), &crlf, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err != nil {
 		t.Errorf("Beside() with CRLF line ends = %v; want nil", err)
 	}
 	// Another table's requires is not [build-system]'s
 	other := githubAndNPMWith(t, dockerfileFixture, "[build-system]\nbuild-backend = \"setuptools.build_meta\"\n\n[tool.other]\n"+
 		"requires = [\"setuptools==80.9.0\"]\n\n[project]\ndependencies = [\"pyee>=13,<14\", \"greenlet>=3.1.1\"]\n")
-	if _, err = Beside(t.Context(), other, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
+	if _, err = Beside(t.Context(), &other, cf, opencvPins(t, "4.13.0.92"), playwrightLocked, DistEnvs("3.15.2")); err == nil || !strings.Contains(err.Error(), "[build-system]") {
 		t.Errorf("Beside() with requires in another table alone = %v; want an error naming [build-system]", err)
 	}
 }
