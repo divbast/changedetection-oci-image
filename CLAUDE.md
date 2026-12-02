@@ -12,8 +12,9 @@ every Python package locked by sha256. Pages that need a browser are
 fetched through `ghcr.io/divbast/chromium`, which divbast publishes from
 `divbast/chromium-oci-image`.
 
-The image will be `ghcr.io/divbast/changedetection`. It is not built yet:
-the Containerfile still builds the template's demo app, and the publish
+The image will be `ghcr.io/divbast/changedetection`. The Containerfile
+builds the app, its Python packages, OpenCV and Playwright; the image's
+own PID 1 and its acceptance suite are still to come, and the publish
 job rehearses, so nothing reaches ghcr.io. The organisation's settings,
 rulesets and Renovate wiring live in `divbast/infra`.
 
@@ -83,11 +84,27 @@ To be written once the image is built and measured.
     comment saying which;
   - the Containerfile's DHI Python, and its `CHANGEDETECTION_COMMIT`,
     `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`.
-- **It writes** `python/requirements.lock`, `python/build.lock`,
+- **It writes** `python/requirements.lock`, `python/build.lock` (the
+  venv every source build shares), a `python/build-<package>.lock` for
+  each package pins.txt pins backends for the build of alone, under
+  `# builds <package> alone` (jq, litellm and Playwright, each of which
+  asks for a backend at a version no other build takes; that build's
+  venv takes build.lock, then its own lock over it),
   `python/files.txt` (every file by sha256 and URL),
   `python/renovate-bounds.json` (a Renovate preset `renovate.json`
-  extends), `ty.toml`'s `python-version`, and the Containerfile's
-  `PLAYWRIGHT_DRIVER_VERSION` and `PLAYWRIGHT_CORE_SHA512`
+  extends), `ty.toml`'s `python-version`, the Containerfile's
+  `PLAYWRIGHT_DRIVER_VERSION` and `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
+  pins for Playwright's build alone, at the versions playwright-python's
+  `pyproject.toml` pins in `[build-system]`
+- **A package may be pinned once for each environment**: the runtime,
+  build.lock, and each package's build alone. A build.lock pin's comment
+  says `builds <packages> from source`, which Renovate's manager for those
+  lines reads, and a pin for one build alone says `builds <package>
+  alone`; the depType each manager gives a line keeps a rule for one
+  environment's pin off another's
+- **A source release with Rust code and no Cargo.lock**, as tiktoken's,
+  builds with the lock `python/cargo/<release>.Cargo.lock` holds for it,
+  and the build fails on one that has none
 - **Which file each package installs from:** its pure wheel when that is
   all the wheels it ships; otherwise its source release, built in the image
   against DHI's libraries. A package that ships compiled wheels beside a

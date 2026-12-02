@@ -21,9 +21,9 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-# The demo is a script the image runs by its path, not a package anything
-# imports, so it has no __init__.py
-"app/server.py" = ["INP001"]
+# A build-stage check is a script the Containerfile runs by its path, not
+# a package anything imports, so it has no __init__.py
+"build/*.py" = ["INP001"]
 
 [lint.flake8-copyright]
 # Every file's notice is its REUSE header
