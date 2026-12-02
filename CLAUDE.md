@@ -12,8 +12,9 @@ every Python package locked by sha256. Pages that need a browser are
 fetched through `ghcr.io/divbast/chromium`, which divbast publishes from
 `divbast/chromium-oci-image`.
 
-The image is `ghcr.io/divbast/changedetection`, tagged with upstream's
-version and `latest`. Its PID 1, `divbast-changedetection serve`, checks
+The image is to be `ghcr.io/divbast/changedetection`, tagged with
+upstream's version and `latest`; until its first publish, the publish
+job rehearses. Its PID 1, `divbast-changedetection serve`, checks
 its settings and `/datastore`, makes the browser's address from the
 token, and runs the app. The organisation's settings, rulesets and
 Renovate wiring live in `divbast/infra`.
@@ -186,9 +187,10 @@ the same machine.
   leaves out a package an extra asks for, such as `requests[socks]`'s
   PySocks, following extras that ask for other extras
 - **What upstream installs beside its `requirements.txt`**, from its
-  `Dockerfile` at the same commit: Playwright and OpenCV. The tool fails
-  when `PLAYWRIGHT_VERSION` is empty or outside the Dockerfile's range, or
-  pins.txt's `opencv-python-headless` is. Playwright is built from
+  `Dockerfile` at the same commit: Playwright and OpenCV. The tool moves
+  `PLAYWRIGHT_VERSION` into the Dockerfile's range when it is empty or
+  outside it, as below, and fails when pins.txt's
+  `opencv-python-headless` is outside its range. Playwright is built from
   playwright-python's tag, so the tool also checks the lock's pyee and
   greenlet meet what playwright-python's `pyproject.toml` requires at
   `PLAYWRIGHT_COMMIT`. Its driver is npm's `playwright-core` at the
@@ -200,7 +202,18 @@ the same machine.
   upstream's Dockerfile asks of `playwright` (`PlaywrightTags`, as a tag
   pattern), and the lock's pyee and greenlet to what its
   `pyproject.toml` requires at `PLAYWRIGHT_COMMIT` (`PlaywrightAsker`).
-  Both follow in the pull request that moves upstream or the tag
+  Renovate reads both from main's copy of the preset, so a tag outside
+  the range is never proposed. When a changedetection.io release moves
+  its range past `PLAYWRIGHT_VERSION`, that release's own pull request
+  moves Playwright: its post-upgrade run (`FollowUpstreamPlaywright`)
+  sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT` to the newest
+  playwright-python tag in the new range that is at least 3 days old,
+  by the tag's date, from GitHub's API (with `GITHUB_TOKEN` when set),
+  and the same run writes the driver, its sha512, Playwright's build
+  pins and the bounds from the new commit. With no tag in range old
+  enough, it fails, naming the newest and when it was tagged, so the
+  pull request stays red until one is, and goes green once Renovate
+  runs it again
 - **Nothing resolves dependencies.** Every package is named in the locks,
   and the build's `pip check` fails on one that is not. A source build's
   own requirements are in its source release alone, so a bound on one is
@@ -269,8 +282,9 @@ the same machine.
   adds to DHI's Python: this repository's, changedetection.io's, Go's,
   each Python package's and the crates their dist-info SBOMs list, the
   npm packages Playwright's driver bundles, every `License:` of each
-  added DHI package's copyright file, Node's LICENSE at its release, and
-  the poppler carrier's SBOM. The libcheck stage's
+  added DHI package's copyright file, Node's LICENSE, read at one release
+  and held for its major (the entry is keyed `nodejs-<major>`, so only a
+  new major forces a new reading), and the poppler carrier's SBOM. The libcheck stage's
   `build/check-licences.py` reads them from the tree and fails the build,
   printing the expression to set, unless `LICENSES` is exactly them, in
   order. `build/licences.json` holds what declares no SPDX expression,
@@ -299,7 +313,10 @@ the same machine.
   `go/golangci.yml`. Bash is for what is short and will stay so: the
   justfile's recipes. A check that runs inside a Containerfile build stage
   is the exception, since a build stage has bash and no Go: it stays bash,
-  under ShellCheck `enable=all`, shfmt and `set -euo pipefail`, with a Go
-  test that runs it against fixtures and sees each way it can fail fail
+  under ShellCheck `enable=all`, shfmt and `set -euo pipefail`, or Python
+  run by the stage's own Python, as `check-imports.py` and
+  `check-licences.py` are, under ruff and ty; either way with a Go test
+  that runs it, or the build that runs it, against fixtures and sees each
+  way it can fail fail
 - A test suite that has never failed proves nothing. When adding a check, prove
   it can fail before trusting it

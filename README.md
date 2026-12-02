@@ -86,8 +86,8 @@ changedetection.io the address
 - If you set `PLAYWRIGHT_DRIVER_URL` yourself, the image uses yours and
   reads none of the four variables. Do this to add an option of the
   Chromium image to the address, such as `&headful=true`.
-- With no token and no `PLAYWRIGHT_DRIVER_URL`, pages are fetched without
-  a browser, and the image says so once at start.
+- With no token, no `PLAYWRIGHT_DRIVER_URL` and no `WEBDRIVER_URL`, pages
+  are fetched without a browser, and the image says so once at start.
 - `WEBDRIVER_URL`, for a WebDriver browser of your own, still works when
   no token is set. A token wins over it.
 
@@ -259,7 +259,7 @@ secret, give it to the user 65532 maps to:
   user in `/etc/subuid`, plus 65531. With `admin:100000:65536` there,
   that is `sudo chown -R 165531:165531 <path>`.
 
-Keep a token file's mode at `0400` either way.
+Keep a token file on the host at mode `0400` either way.
 
 ### Kubernetes
 
@@ -556,8 +556,8 @@ stop it itself.
 
 ## Differences from changedetection.io's own image
 
-This image runs the same release of changedetection.io, with every
-feature upstream's image has. It differs in these ways:
+This image runs the same release of changedetection.io as upstream's
+image. It differs in these ways:
 
 - It runs as uid 65532, on a read-only root filesystem, with no
   capabilities and no new privileges. A datastore that upstream's image

@@ -655,7 +655,8 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/changedetectio
 
 EXPOSE 5000
 # The start period, the timeout and the retries are the other divbast
-# images', until the app's own start is measured. Podman reads no
+# images'; the app was healthy about 6 s after its start, well inside
+# the start period. Podman reads no
 # HEALTHCHECK from an image published as an OCI index: its users pass the
 # same array as --health-cmd.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
