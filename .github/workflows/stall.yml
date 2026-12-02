@@ -10,11 +10,12 @@ name: stall
 
 on:
   schedule:
-    # After build.yml's 23:07 UTC slot, which GitHub starts late, and in
-    # a minute no other repository's stall check shares: seven minutes after
-    # the Chromium image's. 23:59 UTC is 10:59 in Melbourne under daylight
-    # saving, 09:59 outside it.
-    - cron: '59 23 * * *'
+    # 84 minutes after build.yml's 23:07 UTC slot, which GitHub starts
+    # late, as Seerr's and Bazarr's checks follow theirs, so the slot's
+    # build has finished before its run is read; and in a minute no other
+    # repository's stall check shares. 00:31 UTC is 11:31 in Melbourne
+    # under daylight saving, 10:31 outside it.
+    - cron: '31 0 * * *'
   workflow_dispatch:
 
 permissions: {}
