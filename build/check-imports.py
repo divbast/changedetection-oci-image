@@ -92,9 +92,10 @@ WHEELS = {"tiktoken": ["tiktoken._tiktoken"]}
 # must load.
 IMPORTS = ["litellm", "gevent", "jq", "orjson", "rapidfuzz", "lxml", "cryptography", "playwright", "cv2"]
 
-# The OpenCV modules the build asks for, core, imgproc, imgcodecs and
-# features, the two OpenCV 5 builds those on, flann and geometry, and the
-# Python binding.
+# The OpenCV modules the build asks for: core, imgproc and imgcodecs,
+# which changedetection.io calls; features, without which the Python
+# binding's typing stubs fail, and opencv-python's packaging with them;
+# the two OpenCV 5 builds those on, flann and geometry; and the binding.
 OPENCV_MODULES = frozenset({"core", "flann", "geometry", "features", "imgproc", "imgcodecs", "python3"})
 
 # The screenshot the OpenCV check compares, and the block it changes in
@@ -192,6 +193,28 @@ def check_modules(name: str, fail: Callable[[str], None], modules: dict[str, lis
             fail(f"{name}: {module} loaded from {getattr(loaded, '__file__', None)}, not a compiled module")
 
 
+def bundled_libraries(info: str) -> list[str]:
+    """Return each line of OpenCV's build information that names code OpenCV bundles.
+
+    OpenCV says so in four ways: a third-party library it compiled from its
+    own tree, as "JPEG: build-libjpeg-turbo (ver ...)" or "HarfBuzz: build
+    (14.2.1)"; a header library it carries, as "Flatbuffers:
+    builtin/3rdparty (...)"; a hardware layer from its 3rdparty tree, as
+    "Custom HAL: YES (carotene ...)"; and the "3rdparty dependencies:" line,
+    which lists every one of those it links.
+    """
+    found = []
+    for key, value in re.findall(r"^[ \t]*([^:\n]+?):[ \t]*([^\n]*?)[ \t]*$", info, re.MULTILINE):
+        if (
+            (key == "3rdparty dependencies" and value)
+            or (key == "Custom HAL" and value.startswith("YES"))
+            or re.match(r"build[- ]", value)
+            or "builtin/3rdparty" in value
+        ):
+            found.append(f"{key}: {value}")
+    return found
+
+
 def check_opencv(fail: Callable[[str], None]) -> str:
     """Check OpenCV holds its modules and binding alone, no FFmpeg or bundled library, and compares screenshots."""
     cv2 = importlib.import_module("cv2")
@@ -203,8 +226,8 @@ def check_opencv(fail: Callable[[str], None]) -> str:
         fail(f"OpenCV was built with the modules {sorted(modules)}, not {sorted(OPENCV_MODULES)}")
     if re.search(r"^\s*FFMPEG:\s*YES", info, re.MULTILINE) or "avcodec" in info:
         fail("OpenCV was built with FFmpeg")
-    if bundled := re.findall(r"^\s*([^:\n]+):\s+build \(", info, re.MULTILINE):
-        fail(f"OpenCV was built with its own copies of {', '.join(b.strip() for b in bundled)}")
+    if bundled := bundled_libraries(info):
+        fail(f"OpenCV was built with code it bundles: {'; '.join(bundled)}")
     # A screenshot and the same with a block changed, as the screenshot
     # comparison reads them: PNG bytes decoded, then compared
     before = np.full((*SCREEN, 3), 255, dtype=np.uint8)

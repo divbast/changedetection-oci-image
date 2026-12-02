@@ -212,14 +212,16 @@ RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)(charset-nor
 # builds them on, flann and geometry, features, without which the Python
 # binding's typing stubs fail and opencv-python's packaging with them, and
 # the Python binding: against DHI's libjpeg-turbo, libpng and zlib, with
-# none of the libraries it can bundle or download, as HarfBuzz and
-# KleidiCV, and no video, GUI, OpenEXR, TIFF, WebP, JPEG 2000, AVIF or
-# JPEG XL.
+# none of the code it can bundle or download: no HarfBuzz, Flatbuffers,
+# KleidiCV, or carotene, the hardware layer its 3rdparty tree carries for
+# ARM; and no video, GUI, OpenEXR, TIFF, WebP, JPEG 2000, AVIF or JPEG XL.
+# check-imports.py fails on any bundled code OpenCV's build information
+# names.
 RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)opencv-python-headless=="' \
         /src/python/requirements.lock >/tmp/opencv.lock \
     && test "$(grep -c '^opencv-python-headless==' /tmp/opencv.lock)" = 1 \
     && ENABLE_HEADLESS=1 CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" \
-        CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,features,python3 -DWITH_KLEIDICV=OFF -DWITH_HARFBUZZ=OFF -DWITH_FFMPEG=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
+        CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,features,python3 -DWITH_KLEIDICV=OFF -DWITH_CAROTENE=OFF -DWITH_HARFBUZZ=OFF -DWITH_FLATBUFFERS=OFF -DWITH_FFMPEG=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
 -DBUILD_JPEG=OFF -DBUILD_PNG=OFF -DBUILD_TIFF=OFF -DBUILD_WEBP=OFF -DBUILD_OPENJPEG=OFF -DBUILD_ZLIB=OFF -DBUILD_OPENEXR=OFF \
 -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF -DWITH_JPEGXL=OFF \
 -DWITH_JPEG=ON -DWITH_PNG=ON -DWITH_SPNG=OFF -DWITH_GSTREAMER=OFF -DWITH_V4L=OFF -DWITH_1394=OFF -DWITH_OPENCL=OFF \
@@ -294,7 +296,7 @@ RUN --network=none python3 -m venv /opt/build-playwright \
 # The driver's zip, as setup.py would download it: node, and
 # playwright-core's package/, each file's mode kept, which setup.py
 # restores when it unpacks it.
-RUN tar -xzf /tmp/playwright-core.tgz -C /tmp/driver \
+RUN --network=none tar -xzf /tmp/playwright-core.tgz -C /tmp/driver \
     && case "$(uname -m)" in x86_64) zip=linux ;; aarch64) zip=linux-arm64 ;; *) echo "ERROR: no driver for $(uname -m)" >&2; exit 1 ;; esac \
     && install -d /src/driver \
     && python3 -I - "/tmp/driver" "/src/driver/playwright-${PLAYWRIGHT_DRIVER_VERSION}-${zip}.zip" <<'EOF'
@@ -494,16 +496,18 @@ EOF
 # that would replace one of the runtime's fails too. Then
 # check-imports.py, by the venv's Python in that chroot, proves what the
 # venv must hold: changedetection.io's imports load; each package built
-# from source loads its compiled modules; OpenCV holds core, imgproc and
-# imgcodecs alone, with no FFmpeg, and compares two screenshots;
+# from source loads its compiled modules, and tiktoken its from PyPI's
+# wheel; OpenCV holds the modules asked for alone, with no FFmpeg and no
+# bundled code, and compares two screenshots;
 # Playwright is PLAYWRIGHT_VERSION, and its driver runs DHI's Node of
 # NODE_IMAGE's release; every package's requirements are met; the venv
 # holds no pip, setuptools or wheel; and every source file has its
 # bytecode. It runs with -B, so it writes none itself. pdftohtml runs
 # there once, by the loader: without /proc, which a build cannot mount in
 # the chroot, the loader cannot read where pdftohtml is to resolve its
-# RUNPATH, $ORIGIN/../lib/poppler, when the kernel starts it. The image takes the packages and the locales from this
-# stage, so none ships unless the check passed.
+# RUNPATH, $ORIGIN/../lib/poppler, when the kernel starts it. The image
+# takes the packages and the locales from this stage, so none ships unless
+# the check passed.
 FROM runtimelibs AS libcheck
 ARG PLAYWRIGHT_VERSION
 ARG PLAYWRIGHT_DRIVER_VERSION
