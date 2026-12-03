@@ -18,7 +18,7 @@ on:
     # main moved since the commit the published :latest was built from, so
     # users see at most one new image a day however many merges land. It
     # also checks whether something outside this repository has changed: the
-    # runner images, or the vulnerability database the scan reads, so a new
+    # runner images, or the advisory database the scan reads, so a new
     # advisory against the pinned image shows within a day rather than a
     # week. 23:07 UTC is 10:07 in Melbourne under daylight saving, 09:07
     # outside it: 20 minutes after the Calibre image's slot, and after the

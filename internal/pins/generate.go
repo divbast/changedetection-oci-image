@@ -125,7 +125,9 @@ const fetchers = 8
 //     to the label Licences writes from it and each package's metadata;
 //   - ty.toml, when root has one, with its python-version the
 //     Containerfile's Python, so ty checks the app's own code against
-//     the Python the image runs.
+//     the Python the image runs;
+//   - ruff.toml, when root has one, with its target-version that Python
+//     too.
 //
 // The notes are what a person should know though nothing failed: each
 // yanked release the requirements pin with ==, which the lock keeps.
@@ -158,6 +160,17 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 		return nil, nil, err
 	default:
 		if ty, err = TyConfig(ty, args.PythonVersion); err != nil {
+			return nil, nil, err
+		}
+	}
+	ruff, err := root.ReadFile(RuffPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		ruff = nil
+	case err != nil:
+		return nil, nil, err
+	default:
+		if ruff, err = RuffConfig(ruff, args.PythonVersion); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -431,6 +444,9 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	out[PinsPath] = pinsTxt
 	if ty != nil {
 		out[TyPath] = ty
+	}
+	if ruff != nil {
+		out[RuffPath] = ruff
 	}
 	return out, notes, nil
 }

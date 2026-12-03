@@ -563,8 +563,9 @@ stop it itself.
 
 ## Differences from changedetection.io's own image
 
-This image runs the same release of changedetection.io as upstream's
-image. It differs in these ways:
+This image builds the releases upstream tags, from the same commit, at
+least three days after each is tagged. It differs from upstream's image
+in these ways:
 
 - It runs as uid 65532, on a read-only root filesystem, with no
   capabilities and no new privileges. A datastore that upstream's image
@@ -582,13 +583,19 @@ image. It differs in these ways:
 - PyYAML runs on its own Python parser. Its faster C parser does not
   build against Docker Hardened Images' libyaml.
 - OpenCV, which compares screenshots, is built from its source with the
-  modules changedetection.io uses, `core`, `imgproc` and `imgcodecs`, and
-  the ones those need, `features`, `flann` and `geometry`, against Docker
+  modules changedetection.io uses, `core`, `imgproc` and `imgcodecs`;
+  `flann` and `geometry`, which OpenCV 5 builds those on; and
+  `features`, without which the Python binding's typing stubs do not
+  build. All are built against Docker
   Hardened Images' JPEG, PNG and zlib libraries, with no video support
   and no copies of other libraries.
 - The browser is a separate image, with a token; see
   [The browser](#the-browser).
 - It is built for amd64 and arm64.
+- It runs Docker Hardened Images' Python, the release the Containerfile
+  names (3.15), where upstream's image runs the older one its
+  Dockerfile's `PYTHON_VERSION` names. A plugin's compiled wheel must be
+  built for the image's Python; the plugin recipe builds it there.
 
 ## Base
 
@@ -713,15 +720,15 @@ each against made-up files and see each way it can fail fail.
 Three workflows, each a short caller of divbast/ci's reusable workflow of
 the same purpose, at one pinned release of it:
 
-- `build.yml` calls `app-check.yml` on every push, pull request, daily slot
-  and button run: lint, the image built for amd64 and arm64 once every
-  image it builds from is verified, the acceptance suite against each
-  under Docker and rootless Podman, and the scan. Its `required` job is
-  the one check `main`'s ruleset requires. From the daily slot, at 23:07
-  UTC, and the button, on `main`, it then calls `app-publish.yml`, which
-  publishes `ghcr.io/divbast/changedetection` when `main` moved since the
-  published image. For now it rehearses: it publishes to a registry
-  inside the job, and nothing reaches ghcr.io.
+- `build.yml` calls `app-check.yml` on every push to `main`, pull
+  request, daily slot and button run: lint, the image built for amd64
+  and arm64 once every image it builds from is verified, the acceptance
+  suite against each under Docker and rootless Podman, and the scan. Its
+  `required` job is the one check `main`'s ruleset requires. From the
+  daily slot, at 23:07 UTC, and the button, on `main`, it then calls
+  `app-publish.yml`, which publishes `ghcr.io/divbast/changedetection`
+  when `main` moved since the published image. For now it rehearses: it
+  publishes to a registry inside the job, and nothing reaches ghcr.io.
 - `renovate.yml` runs Renovate, daily at 18:25 UTC.
 - `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when a
   Renovate pull request has been open more than 14 days or red or pending

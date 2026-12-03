@@ -70,10 +70,12 @@ lint:
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint app-lint
     {{ just_executable() }} python-lint
 
-# The demo, formatted as ruff format leaves it, under every ruff rule but
-# the few ruff.toml lifts, and type-checked by ty, with no cache written to
-# the checkout; then the locks and the Playwright driver's pin, which must
-# be what the pins give, as divbast-pins -check finds them
+# The repository's own Python, the build's checks in build/ and the
+# plugin test's fixture, formatted as ruff format leaves it, under every
+# ruff rule but the few ruff.toml lifts, and type-checked by ty, with no
+# cache written to the checkout; then the locks and the Playwright
+# driver's pin, which must be what the pins give, as divbast-pins -check
+# finds them
 python-lint:
     ruff format --no-cache --check . && ruff check --no-cache . && ty check .
     go run ./cmd/divbast-pins -check

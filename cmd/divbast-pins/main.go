@@ -74,7 +74,8 @@
 //     image's licences label, from the table's own and other terms and
 //     each package's metadata, as build/check-licences.py computes it;
 //   - ty.toml: its python-version, set to that Python, so ty checks the
-//     app's own code against the Python the image runs.
+//     app's own code against the Python the image runs, and ruff.toml's
+//     target-version, so ruff reads it as that Python too.
 //
 // Renovate runs it in each pull request that moves one of those pins,
 // changedetection.io, Playwright, or the DHI Python.

@@ -684,6 +684,15 @@ func TestTyFollowsPython(t *testing.T) {
 	if got, want := read(t, dir, "ty.toml"), strings.Replace(ty, "3.14", "3.15", 1); got != want {
 		t.Errorf("ty.toml = %q, want %q", got, want)
 	}
+
+	// ruff.toml's target-version follows the same Python
+	const ruff = "target-version = \"py314\"\nline-length = 120\n"
+	if err := os.WriteFile(filepath.Join(dir, "ruff.toml"), []byte(ruff), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(out, `+target-version = "py315"`) {
+		t.Errorf("-check of ruff.toml on py314 = %d,\n%s\nwant 1 and a diff moving it to py315", code, out)
+	}
 }
 
 // TestScopedLocks is pins.txt pinning a backend for one package's build

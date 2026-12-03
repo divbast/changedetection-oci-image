@@ -68,17 +68,18 @@ FROM ghcr.io/divbast/poppler:changedetection@sha256:51ac638e47a0d5ea762212811abc
 
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
-# build, and fails on anything it lacks rather than falling back. Each
-# package is pinned, one name=version a line, to DHI's build, which
-# Renovate's deb manager reads; DHI deletes a superseded build, so a pin
-# can fail the build until Renovate's PR moves it. The C, C++ and Rust
-# compilers; git and curl for the fetches; cmake for OpenCV and RapidFuzz;
-# the headers of the libraries the source builds link, which the
-# runtimelibs stage ships: libxml2 and libxslt for lxml, libjpeg-turbo,
-# libpng and zlib for OpenCV and Pillow, jq's and oniguruma's for jq, and
-# libyaml, which PyYAML's build looks for, though its binding does not
-# build against DHI's (build/check-imports.py says why); and the locale
-# sources localedef reads. DHI builds
+# build: it fails on a package DHI has no build of, rather than falling
+# back. Each package is pinned, one name=version a line, to DHI's
+# build, which Renovate's deb manager reads; DHI deletes a superseded
+# build, so a pin can fail the build until Renovate's PR moves it. The
+# C, C++ and Rust compilers; git and curl for the fetches; cmake for
+# OpenCV and RapidFuzz; the headers of the libraries the source builds
+# link, which the runtimelibs stage ships: libxml2 and libxslt for lxml,
+# libjpeg-turbo, libpng and zlib for OpenCV and Pillow, jq's and
+# oniguruma's for jq, and libyaml, which PyYAML's build looks for,
+# though its binding does not build against DHI's
+# (build/check-imports.py says why); and the locale sources localedef
+# reads. DHI builds
 # no ninja or meson: they come from build.lock. Python's headers come
 # with the image.
 FROM ${TOOLCHAIN_IMAGE} AS toolchain

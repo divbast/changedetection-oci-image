@@ -154,8 +154,9 @@ the same machine.
   venv takes build.lock, then its own lock over it),
   `python/files.txt` (every file by sha256 and URL),
   `python/renovate-bounds.json` (a Renovate preset `renovate.json`
-  extends), `ty.toml`'s `python-version`, the Containerfile's
-  `PLAYWRIGHT_DRIVER_VERSION` and `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
+  extends), `ty.toml`'s `python-version` and `ruff.toml`'s
+  `target-version`, the Containerfile's `PLAYWRIGHT_DRIVER_VERSION` and
+  `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
   pins for each build alone, at the versions that package's own
   `pyproject.toml` pins with `==` in `[build-system]`: Playwright's from
   its tag, jq's and litellm's from the source release the lock takes,
