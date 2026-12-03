@@ -12,9 +12,8 @@ every Python package locked by sha256. Pages that need a browser are
 fetched through `ghcr.io/divbast/chromium`, which divbast publishes from
 `divbast/chromium-oci-image`.
 
-The image is to be `ghcr.io/divbast/changedetection`, tagged with
-upstream's version and `latest`; until its first publish, the publish
-job rehearses. Its PID 1, `divbast-changedetection serve`, checks
+The image is `ghcr.io/divbast/changedetection`, tagged with
+upstream's version and `latest`. Its PID 1, `divbast-changedetection serve`, checks
 its settings and `/datastore`, makes the browser's address from the
 token, and runs the app. The organisation's settings, rulesets and
 Renovate wiring live in `divbast/infra`.
@@ -129,10 +128,8 @@ the same machine.
   `dhi.io/node` waits for approval on the Dependency Dashboard, by
   `renovate.json`'s own rule, as the template's Node layer's does
 - **A merge never publishes.** `build.yml`'s daily run is the publishing
-  slot. For now its publish job keeps `rehearse: true`, which sends
-  everything to a registry inside the job; it is removed when the image is
-  ready to publish. `stall.yml` checks each day that updates still flow,
-  without the slot check until the first image is public
+  slot, and a manual run of `build` publishes at once. `stall.yml`
+  checks each day that updates still flow
 
 ## The Python packages
 
