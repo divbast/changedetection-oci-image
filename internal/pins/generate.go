@@ -120,6 +120,9 @@ const fetchers = 8
 //     outside it, as FollowUpstreamPlaywright says, and the Playwright
 //     driver's version and checksum Beside writes, after its checks of what upstream's
 //     Dockerfile installs beside its requirements;
+//   - build/licences.json, when root has one, with each python entry
+//     Licences takes out taken out, and the Containerfile's LICENSES set
+//     to the label Licences writes from it and each package's metadata;
 //   - ty.toml, when root has one, with its python-version the
 //     Containerfile's Python, so ty checks the app's own code against
 //     the Python the image runs.
@@ -343,6 +346,30 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	if err != nil {
 		return nil, nil, err
 	}
+	// The licences label follows the packages' metadata, in the same pull
+	// request that moves them
+	table, err := root.ReadFile(LicencesPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		table = nil
+	case err != nil:
+		return nil, nil, err
+	default:
+		metas, metaErr := packageMetadata(ctx, &pypi, locked, sdists)
+		if metaErr != nil {
+			return nil, nil, metaErr
+		}
+		metas = append(metas, ProjectMetadata(playwrightName, projects[PlaywrightScope].text))
+		var label string
+		var licenceNotes []string
+		if table, label, licenceNotes, err = Licences(table, metas); err != nil {
+			return nil, nil, err
+		}
+		notes = append(notes, licenceNotes...)
+		if cfOut, err = SetArg(cfOut, LicencesArg, `"`+label+`"`); err != nil {
+			return nil, nil, err
+		}
+	}
 	tags, err := PlaywrightTags(ctx, src, cf)
 	if err != nil {
 		return nil, nil, err
@@ -398,6 +425,9 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	out[FilesPath] = list.Bytes()
 	out[BoundsPath] = limits.Bytes()
 	out[ContainerfilePath] = cfOut
+	if table != nil {
+		out[LicencesPath] = table
+	}
 	out[PinsPath] = pinsTxt
 	if ty != nil {
 		out[TyPath] = ty
@@ -571,6 +601,35 @@ func readSdists(ctx context.Context, c *PyPI, locked []Locked) (map[string]Sdist
 	for i, l := range from {
 		out[Normalize(l.Name)] = got[i]
 	}
+	return out, errors.Join(errs...)
+}
+
+// packageMetadata returns the core metadata of each package of locked:
+// the PKG-INFO of its source release, of sdists, for one built from
+// source, and else the METADATA of its first wheel, which PyPI serves
+// beside it, as PEP 658 says.
+func packageMetadata(ctx context.Context, c *PyPI, locked []Locked, sdists map[string]Sdist) ([]Metadata, error) {
+	out := make([]Metadata, len(locked))
+	errs := make([]error, len(locked))
+	slots := make(chan struct{}, fetchers)
+	var wg sync.WaitGroup
+	for i, l := range locked {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			text, where := sdists[Normalize(l.Name)].Metadata, l.Files[0].URL
+			if !l.FromSource {
+				where += ".metadata"
+				if text, errs[i] = get(ctx, c.Client, where, c.Delays); errs[i] != nil {
+					return
+				}
+			}
+			if out[i], errs[i] = ParseMetadata(text); errs[i] != nil {
+				errs[i] = fmt.Errorf("%s: %w", where, errs[i])
+			}
+		})
+	}
+	wg.Wait()
 	return out, errors.Join(errs...)
 }
 

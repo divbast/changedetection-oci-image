@@ -68,6 +68,11 @@
 //     reads the packages' requirements, and for each build.lock pin that
 //     a source release's [build-system] bounds, so Renovate proposes no
 //     version of it the build would refuse;
+//   - build/licences.json, when there is one: each python entry a
+//     package's own License-Expression, or its absence from the lock, no
+//     longer needs taken out; and the Containerfile's LICENSES, the
+//     image's licences label, from the table's own and other terms and
+//     each package's metadata, as build/check-licences.py computes it;
 //   - ty.toml: its python-version, set to that Python, so ty checks the
 //     app's own code against the Python the image runs.
 //

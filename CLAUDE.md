@@ -313,10 +313,23 @@ the same machine.
   each read from its licence files by hand: a Python package's, held to
   the metadata it had when read; a Debian `License:` name; a copyright
   file that is not machine-readable, held to its sha256; Node's
-  components. So a lock change that brings a new licence, or new
-  metadata, fails until someone reads it. `build/licences_test.go` runs
-  the check against fixtures, with the host's `python3`, and sees each
-  way it can fail fail
+  components. Its `other` list holds the terms of everything but the
+  Python packages' own metadata, which the check holds to the tree
+- **`divbast-pins` writes the label**, in the same run as the locks, so
+  in every Renovate pull request that moves a Python package
+  (`Licences`): from the table's own terms, each package's metadata (the
+  wheel's METADATA, which PyPI serves beside it, a source release's
+  PKG-INFO, Playwright's `pyproject.toml` license) and the `other` list,
+  in the check's own normal form and order. It takes out a python entry
+  whose package now declares a License-Expression, which wins over the
+  entry, and one for a package the lock no longer holds. What only a
+  person can read stays a red build naming it: a package with no
+  License-Expression and no entry, one whose License line or classifiers
+  changed, and any new term among the crates, npm packages, DHI packages,
+  Node or the carrier, which the check prints the `other` list for.
+  `build/licences_test.go` runs the check against fixtures, with the
+  host's `python3`, sees each way it can fail fail, and passes it on the
+  label and table `pins.Licences` writes for them
 - **The acceptance suite is Go, on divbast/ci's harness.** Every
   container it starts runs under `harness.Contract`, the exact confinement
   the contract claims, so a check can never pass under looser settings

@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/divbast/changedetection-oci-image/internal/pins"
 )
 
 // The fixture's non-machine-readable copyright file, and what the table
@@ -65,6 +67,10 @@ func good() fixture {
 			"copyright": map[string]any{"libplain": map[string]any{"sha256": sum(plainCopyright), "spdx": "X11"}},
 			"node":      map[string]any{"nodejs-24": map[string]any{"components": map[string]any{"Node.js": "MIT", "ICU": "Unicode-3.0 AND ICU"}}},
 			"sbom":      map[string]any{"BSD-variant": "bzip2-1.0.6"},
+			"other": []any{
+				"bzip2-1.0.6", "ICU", "MIT", "Unicode-3.0", "X11",
+				"(Apache-2.0 OR MIT)", "(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)",
+			},
 		},
 		expect: "BSD-2-Clause AND Apache-2.0 AND BSD-3-Clause AND bzip2-1.0.6 AND ICU AND MIT AND Unicode-3.0 AND X11 " +
 			"AND (Apache-2.0 OR MIT) AND (GPL-2.0-only OR GPL-3.0-only) AND (GPL-2.0-or-later OR MIT)",
@@ -197,6 +203,14 @@ func TestCheckLicencesFails(t *testing.T) {
 			delete(f.packages, "nodejs-24")
 			f.packages["nodejs-26"] = ""
 		}, []string{"ships DHI's nodejs-26, which build/licences.json's node table does not name"}},
+		{"other-leaves-out", func(f *fixture) {
+			f.sboms["modern"] = strings.Replace(f.sboms["modern"], "Apache-2.0  OR  MIT", "Apache-2.0 OR Zlib", 1)
+		}, []string{
+			"other list leaves out (Apache-2.0 OR Zlib), which the image ships",
+			"other list names (Apache-2.0 OR MIT), which nothing the image ships beside its Python packages' metadata declares",
+			`set build/licences.json's other list to: ["bzip2-1.0.6", "ICU", "MIT", "Unicode-3.0", "X11", "(Apache-2.0 OR Zlib)", "(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)"]`,
+		}},
+		{"other-missing", func(f *fixture) { delete(f.table, "other") }, []string{"set build/licences.json's other list to: "}},
 		{"table-expression-unreadable", func(f *fixture) {
 			f.section("debian")["Expat"] = "MIT AND"
 		}, []string{"build/licences.json's SPDX name for libdep5's 'Expat'", "ends too soon"}},
@@ -232,7 +246,7 @@ func TestLicencesTableReads(t *testing.T) {
 	if err = json.Unmarshal(raw, &table); err != nil {
 		t.Fatal(err)
 	}
-	for _, section := range []string{"own", "python", "npm", "debian", "copyright", "node", "sbom"} {
+	for _, section := range []string{"own", "python", "npm", "debian", "copyright", "node", "sbom", "other"} {
 		if _, ok := table[section]; !ok {
 			t.Errorf("build/licences.json has no %s section", section)
 		}
@@ -248,7 +262,7 @@ spec.loader.exec_module(check)
 table = json.load(open("licences.json"))
 exprs = list(table["own"].values()) + [e["spdx"] for e in table["python"].values()] + list(table["npm"].values())
 exprs += list(table["debian"].values()) + [e["spdx"] for e in table["copyright"].values()] + list(table["sbom"].values())
-exprs += [x for n in table["node"].values() for x in n["components"].values()]
+exprs += [x for n in table["node"].values() for x in n["components"].values()] + table["other"]
 for e in exprs:
     check.terms(e)
 print(len(exprs))
@@ -256,5 +270,63 @@ print(len(exprs))
 	out, err := exec.CommandContext(t.Context(), python, "-I", "-B", "-c", code).CombinedOutput() //nolint:gosec // G204: the code is the test's own
 	if err != nil {
 		t.Fatalf("an expression in build/licences.json does not parse: %v: %s", err, out)
+	}
+}
+
+// labelOf is the label and table divbast-pins writes for f: its packages'
+// metadata, read by pins.ParseMetadata, and its table.
+func labelOf(t *testing.T, f *fixture) (label string, written map[string]any) {
+	t.Helper()
+	table, err := json.Marshal(f.table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metas := make([]pins.Metadata, 0, len(f.dists))
+	for _, text := range f.dists {
+		m, perr := pins.ParseMetadata([]byte(text))
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		metas = append(metas, m)
+	}
+	out, label, _, err := pins.Licences(table, metas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(out, &written); err != nil {
+		t.Fatal(err)
+	}
+	return label, written
+}
+
+// TestLicencesLabelMatches has divbast-pins write the label, and the
+// table, for each fixture it can resolve, and the check pass on them: the
+// tool and the check read every expression and order every term alike.
+// A package that now declares a License-Expression, whose terms differ
+// from its entry's, and one the image no longer ships, each lose their
+// entry, and the label follows the expression.
+func TestLicencesLabelMatches(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		change func(*fixture)
+	}{
+		{"as-is", func(*fixture) {}},
+		{"now-declares", func(f *fixture) { f.dists["old_pkg"] += "License-Expression: (BSD-3-Clause OR MIT) AND Zlib\n" }},
+		{"gone", func(f *fixture) { delete(f.dists, "old_pkg") }},
+		{"nested", func(f *fixture) {
+			f.dists["modern"] = strings.Replace(f.dists["modern"], "MIT OR Apache-2.0", "((MIT OR 0BSD) OR Apache-2.0) AND (LLVM-exception OR Apache-2.0 WITH LLVM-exception) and isc", 1)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := good()
+			f.dists = maps.Clone(f.dists)
+			tt.change(&f)
+			f.expect, f.table = labelOf(t, &f)
+			if r := checkLicences(t, &f); r.code != 0 || r.stderr != "" {
+				t.Errorf("check-licences with the label %q = %+v; want 0", f.expect, r)
+			}
+		})
 	}
 }

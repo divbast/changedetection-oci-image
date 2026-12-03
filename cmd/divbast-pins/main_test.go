@@ -101,7 +101,8 @@ pywin32; platform_system == "Windows"
 // directory, top; or, with none given, no pyproject.toml, as a release
 // built by setup.py alone.
 func sdistOf(top string, requires ...string) []byte {
-	files := map[string]string{top + "/PKG-INFO": "Metadata-Version: 2.1\nName: " + top + "\n"}
+	name, _, _ := strings.Cut(top, "-")
+	files := map[string]string{top + "/PKG-INFO": "Metadata-Version: 2.4\nName: " + name + "\nLicense-Expression: Apache-2.0\n"}
 	if len(requires) > 0 {
 		files[top+"/pyproject.toml"] = "[build-system]\nrequires = [\"" + strings.Join(requires, "\", \"") + "\"]\nbuild-backend = \"setuptools.build_meta\"\n"
 		files[top+"/tests/pyproject.toml"] = "[build-system]\nrequires = []\n"
@@ -226,6 +227,16 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 		"/pypi/maturin/1.14.1/json":  release("maturin-1.14.1-py3-none-any.whl"),
 		"/pypi/cffi/2.1.1/json":      release("cffi-2.1.1-py3-none-any.whl"),
 	}
+	// Each wheel's METADATA, as PyPI serves it beside the wheel
+	metadata := map[string][]byte{}
+	for _, files := range pypi {
+		for _, f := range files {
+			if name, ok := f["filename"].(string); ok && strings.HasSuffix(name, ".whl") {
+				dist, _, _ := strings.Cut(name, "-")
+				metadata["/files/"+name+".metadata"] = []byte("Metadata-Version: 2.4\nName: " + dist + "\nLicense-Expression: MIT\n")
+			}
+		}
+	}
 	integrity := sha512.Sum512([]byte(driverTarball))
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -235,13 +246,15 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/setup.py":
 			_, _ = w.Write([]byte("driver_version = \"1.56.1\"\n"))
 		case r.URL.Path == "/microsoft/playwright-python/"+playwrightCommit+"/pyproject.toml":
-			_, _ = w.Write([]byte("[build-system]\nrequires = [\"setuptools==82.0.1\"]\n\n[project]\nname = \"playwright\"\ndependencies = []\n"))
+			_, _ = w.Write([]byte("[build-system]\nrequires = [\"setuptools==82.0.1\"]\n\n[project]\nname = \"playwright\"\nlicense = \"Apache-2.0\"\ndependencies = []\n"))
 		case r.URL.Path == "/npm/playwright-core/1.56.1":
 			_ = json.NewEncoder(w).Encode(map[string]any{"dist": map[string]string{"integrity": "sha512-" + base64.StdEncoding.EncodeToString(integrity[:])}})
 		case r.URL.Path == upstreamPath:
 			_, _ = w.Write([]byte(requirements))
 		case r.URL.Path == optionsPath:
 			_, _ = w.Write([]byte(optionsRequirements))
+		case metadata[r.URL.Path] != nil:
+			_, _ = w.Write(metadata[r.URL.Path])
 		case sdists[strings.TrimPrefix(r.URL.Path, "/files/")] != nil:
 			_, _ = w.Write(sdists[strings.TrimPrefix(r.URL.Path, "/files/")])
 		case strings.HasPrefix(r.URL.Path, "/files/") && strings.HasSuffix(r.URL.Path, ".tar.gz"):
@@ -854,4 +867,38 @@ func TestSourceBuildFollows(t *testing.T) {
 		t.Errorf("pins.txt =\n%s\nwant build.lock's setuptools moved back to 82.0.1", got)
 	}
 	checkLocks(t, dir)
+}
+
+// TestLicencesFollow is a repository with build/licences.json: generate
+// writes the Containerfile's LICENSES from the table's own and other
+// terms and each package's metadata, takes out the entry of a package the
+// image no longer ships, and -check then holds both.
+func TestLicencesFollow(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	cf := strings.Replace(containerfile, "FROM ${RUNTIME_IMAGE}\n", "FROM ${RUNTIME_IMAGE}\nARG LICENSES=\"MIT\"\n", 1)
+	table := "{\n  \"own\": {\n    \"this repository\": \"BSD-2-Clause\"\n  },\n  \"python\": {\n    \"gone\": {\n" +
+		"      \"metadata\": \"License: ISC; Classifiers: \",\n      \"spdx\": \"ISC\"\n    }\n  },\n  \"other\": [\n    \"Zlib\"\n  ]\n}\n"
+	if err := os.Mkdir(filepath.Join(dir, "build"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"Containerfile": cf, "build/licences.json": table} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, _, errs := runIn(t, src, dir)
+	if code != 0 || !strings.Contains(errs, "no longer ships gone") {
+		t.Fatalf("generate = %d; stderr: %s; want 0, and a note that gone's entry is taken out", code, errs)
+	}
+	if got, want := read(t, dir, "Containerfile"), strings.Replace(cf, `"MIT"`, `"BSD-2-Clause AND Apache-2.0 AND MIT AND Zlib"`, 1); got != want {
+		t.Errorf("Containerfile =\n%s\nwant\n%s", got, want)
+	}
+	if got, want := read(t, dir, "build/licences.json"), "{\n  \"own\": {\n    \"this repository\": \"BSD-2-Clause\"\n  },\n  \"python\": {},\n  \"other\": [\n    \"Zlib\"\n  ]\n}\n"; got != want {
+		t.Errorf("build/licences.json =\n%s\nwant\n%s", got, want)
+	}
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check when current = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
 }

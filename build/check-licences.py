@@ -25,6 +25,13 @@ tree the image takes. It reads the licence each shipped part declares:
 - this repository's, changedetection.io's and Go's, which PID 1 is built
   with, from the table.
 
+What the image ships beside its Python packages' own metadata, the crates,
+npm packages, DHI packages, Node and the carrier, divbast-pins cannot see
+before the build: the table's other list holds their terms, and the check
+fails, printing the list to set, unless it is exactly them. divbast-pins
+writes the label from the table's own terms, each package's metadata and
+that list, and takes out an entry the metadata or the lock no longer needs.
+
 It splits every expression on its top-level AND, sorts each OR, and fails
 unless the label names exactly those terms: this repository's first, then
 the rest in order. A package, a licence name or a copyright file the
@@ -147,7 +154,7 @@ def render(tree: tuple[str, list], *, nested: bool) -> str:
     flat: list[tuple[str, list]] = []
     for part in parts:
         flat.extend(part[1] if part[0] == kind else [part])
-    words = sorted({render(part, nested=True) for part in flat}, key=str.casefold)
+    words = sorted({render(part, nested=True) for part in flat}, key=lambda w: (w.casefold(), w))
     text = f" {kind} ".join(words)
     return f"({text})" if nested and len(words) > 1 else text
 
@@ -187,14 +194,18 @@ class Check:
         """Start with the table's own terms."""
         self.table = table
         self.found: set[str] = set()
+        self.other: set[str] = set()
         self.errors: list[str] = []
         for what, expression in table["own"].items():
             self.add(expression, what)
 
-    def add(self, expression: str, what: str) -> None:
-        """Add an expression's terms, or record why it cannot be read."""
+    def add(self, expression: str, what: str, *, other: bool = False) -> None:
+        """Add an expression's terms, to the other terms when other is set, or record why it cannot be read."""
         try:
-            self.found |= terms(expression)
+            if other:
+                self.other |= terms(expression)
+            else:
+                self.found |= terms(expression)
         except ExpressionError as e:
             self.errors.append(f"ERROR: {what}: {e}")
 
@@ -212,7 +223,7 @@ class Check:
             if expression and entry:
                 self.errors.append(
                     f"ERROR: {name} now declares License-Expression: {expression}: "
-                    "take its entry out of build/licences.json"
+                    "take its entry out of build/licences.json, as go run ./cmd/divbast-pins does"
                 )
             elif expression:
                 self.add(expression, f"{name}'s License-Expression")
@@ -231,7 +242,10 @@ class Check:
             for sbom in sorted((dist / "sboms").glob("*.json")):
                 self.sbom(sbom, f"{name}'s {sbom.name}")
         for name in sorted(set(table) - seen):
-            self.errors.append(f"ERROR: build/licences.json names {name}, which the image no longer ships")
+            self.errors.append(
+                f"ERROR: build/licences.json names {name}, which the image no longer ships: "
+                "take its entry out, as go run ./cmd/divbast-pins does"
+            )
 
     def sbom(self, path: pathlib.Path, what: str) -> None:
         """Gather the licence of every component a CycloneDX SBOM lists."""
@@ -239,13 +253,13 @@ class Check:
         for component in json.loads(path.read_text()).get("components", []):
             for licence in component.get("licenses", []):
                 if "expression" in licence:
-                    self.add(licence["expression"], f"{what}, {component['name']}")
+                    self.add(licence["expression"], f"{what}, {component['name']}", other=True)
                     continue
                 body = licence.get("license", {})
                 if "id" in body:
-                    self.add(body["id"], f"{what}, {component['name']}")
+                    self.add(body["id"], f"{what}, {component['name']}", other=True)
                 elif body.get("name") in names:
-                    self.add(names[body["name"]], f"build/licences.json's SPDX name for {body['name']!r}")
+                    self.add(names[body["name"]], f"build/licences.json's SPDX name for {body['name']!r}", other=True)
                 else:
                     self.errors.append(
                         f"ERROR: {what} gives {component['name']} the licence {body.get('name')!r}, "
@@ -260,7 +274,7 @@ class Check:
             self.errors.append(f"ERROR: {notices} lists no npm package")
         for name in sorted(set(listed)):
             if name in names:
-                self.add(names[name], f"build/licences.json's npm entry for {name}")
+                self.add(names[name], f"build/licences.json's npm entry for {name}", other=True)
             else:
                 self.errors.append(
                     f"ERROR: Playwright's driver bundles the npm package {name}, which build/licences.json's "
@@ -291,7 +305,7 @@ class Check:
             )
             return
         for component, expression in nodes[package]["components"].items():
-            self.add(expression, f"{package}'s {component}")
+            self.add(expression, f"{package}'s {component}", other=True)
 
     def copyright(self, package: str, path: pathlib.Path) -> None:
         """Gather the licences of one DHI package, from its copyright file."""
@@ -313,24 +327,44 @@ class Check:
                 "read it again, and update its expression and sha256"
             )
         else:
-            self.add(files[package]["spdx"], f"build/licences.json's copyright entry for {package}")
+            self.add(files[package]["spdx"], f"build/licences.json's copyright entry for {package}", other=True)
 
     def machine_readable(self, package: str, text: str, names: dict[str, str]) -> None:
         """Gather every License: value of a machine-readable copyright file, by the table's name for it."""
         for value in sorted(set(re.findall(r"^License:[ \t]*(\S[^\n]*?)[ \t]*$", text, flags=re.MULTILINE))):
             if value in names:
-                self.add(names[value], f"build/licences.json's SPDX name for {package}'s {value!r}")
+                self.add(names[value], f"build/licences.json's SPDX name for {package}'s {value!r}", other=True)
             else:
                 self.errors.append(
                     f"ERROR: {package}'s copyright file names the licence {value!r}, which "
                     "build/licences.json's debian table has no SPDX name for"
                 )
 
+    def others(self) -> None:
+        """Check the table's other list is exactly the other terms, in the label's order."""
+        want = ordered(self.other)
+        have = self.table.get("other")
+        if have == want:
+            return
+        have_set = set(have) if isinstance(have, list) else set()
+        for term in ordered(self.other - have_set):
+            self.errors.append(f"ERROR: build/licences.json's other list leaves out {term}, which the image ships")
+        for term in ordered(have_set - self.other):
+            self.errors.append(
+                f"ERROR: build/licences.json's other list names {term}, which nothing the image ships beside its "
+                "Python packages' metadata declares"
+            )
+        self.errors.append(f"ERROR: set build/licences.json's other list to: {json.dumps(want)}")
+
     def label(self) -> str:
         """Return the label the image should carry: this repository's licence first, then the rest in order."""
         first = terms(self.table["own"]["this repository"])
-        rest = sorted(self.found - first, key=lambda t: (t.startswith("("), t.casefold()))
-        return " AND ".join(sorted(first) + rest)
+        return " AND ".join(sorted(first) + ordered((self.found | self.other) - first))
+
+
+def ordered(found: set[str]) -> list[str]:
+    """Return terms in the label's order: single licences, then expressions, each caseless."""
+    return sorted(found, key=lambda t: (t.startswith("("), t.casefold(), t))
 
 
 def main() -> int:
@@ -351,21 +385,25 @@ def main() -> int:
     check.debian(args.added, args.root)
     for sbom in args.sbom:
         check.sbom(sbom, str(sbom))
+    check.others()
     if check.errors:
         sys.stderr.write("\n".join(check.errors) + "\n")
         return 1
     want = check.label()
+    found = check.found | check.other
     try:
         have = terms(args.expect)
     except ExpressionError as e:
         sys.stderr.write(f"ERROR: the licences label: {e}\n")
         return 1
     if args.expect != want:
-        for term in sorted(check.found - have, key=str.casefold):
+        for term in sorted(found - have, key=str.casefold):
             sys.stderr.write(f"ERROR: the licences label leaves out {term}, which the image ships\n")
-        for term in sorted(have - check.found, key=str.casefold):
+        for term in sorted(have - found, key=str.casefold):
             sys.stderr.write(f"ERROR: the licences label names {term}, which nothing the image ships declares\n")
-        sys.stderr.write(f"ERROR: set LICENSES in the Containerfile to: {want}\n")
+        sys.stderr.write(
+            f"ERROR: set LICENSES in the Containerfile to: {want}, as go run ./cmd/divbast-pins writes it\n"
+        )
         return 1
     sys.stdout.write(f"the licences label names the {len(want.split(' AND '))} terms of what the image ships\n")
     return 0
