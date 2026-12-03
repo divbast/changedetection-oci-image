@@ -57,13 +57,17 @@
 //     the version playwright-python's pyproject.toml asks for with == in
 //     its [build-system] requires, which the tool also checks Playwright's
 //     build venv meets;
+//   - python/pins.txt's build.lock pins, each one a source release's
+//     [build-system] asks for at another version moved to the newest
+//     release at least 3 days old that meets every build that asks for it;
 //   - python/files.txt: every file of the locks, once, by its sha256 and
 //     URL, which the build fetches and checks before pip reads anything;
 //   - python/renovate-bounds.json: a Renovate preset, which the app's
 //     renovate.json extends, with a rule for each pin of pins.txt that
 //     upstream or a package of either lock bounds from above, as pip check
-//     reads the packages' requirements, so Renovate proposes no version of
-//     it the build would refuse;
+//     reads the packages' requirements, and for each build.lock pin that
+//     a source release's [build-system] bounds, so Renovate proposes no
+//     version of it the build would refuse;
 //   - ty.toml: its python-version, set to that Python, so ty checks the
 //     app's own code against the Python the image runs.
 //

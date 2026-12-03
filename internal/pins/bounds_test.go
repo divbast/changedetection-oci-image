@@ -81,7 +81,7 @@ func TestBounds(t *testing.T) {
 		// A build backend bounds build pins alone
 		{Name: "meson-python", Version: "0.22.1", Requires: []string{"pycountry<1", "Cython<3.3"}},
 	}
-	got, groups, err := Bounds(boundsFixture, reqs, locked, backends, nil, DistEnvs("3.15.2"))
+	got, groups, err := Bounds(boundsFixture, reqs, locked, backends, nil, nil, DistEnvs("3.15.2"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestBounds(t *testing.T) {
 func TestBoundsUnknownMarker(t *testing.T) {
 	t.Parallel()
 	locked := []Locked{{Name: "comicapi", Version: "3.2.0", Requires: []string{`pycountry<23; platform_release == "6"`}}}
-	_, _, err := Bounds(boundsFixture, nil, locked, nil, nil, DistEnvs("3.15.2"))
+	_, _, err := Bounds(boundsFixture, nil, locked, nil, nil, nil, DistEnvs("3.15.2"))
 	if err == nil || !strings.Contains(err.Error(), "comicapi 3.2.0") || !strings.Contains(err.Error(), "platform_release") {
 		t.Errorf("Bounds() with a marker of an unknown variable = %v; want an error naming the package and the variable", err)
 	}
@@ -134,7 +134,7 @@ func TestBoundsPair(t *testing.T) {
 		{Name: "pydantic", Version: "2.5.0", Requires: []string{"pydantic-core==2.14.1"}},
 		{Name: "rapidfuzz-user", Version: "1.0", Requires: []string{"levenshtein!=0.27.9"}},
 	}
-	got, groups, err := Bounds(pins, reqs, locked, nil, nil, DistEnvs("3.15.2"))
+	got, groups, err := Bounds(pins, reqs, locked, nil, nil, nil, DistEnvs("3.15.2"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestBoundsBadSpecifier(t *testing.T) {
 	t.Parallel()
 	for _, entry := range []string{"pycountry>=1.0 extra", "pycountry===foo", "pycountry~=2", "pycountry>=1.*", "pycountry<"} {
 		locked := []Locked{{Name: "comicapi", Version: "3.2.0", Requires: []string{entry}}}
-		_, _, err := Bounds(boundsFixture, nil, locked, nil, nil, DistEnvs("3.15.2"))
+		_, _, err := Bounds(boundsFixture, nil, locked, nil, nil, nil, DistEnvs("3.15.2"))
 		if err == nil || !strings.Contains(err.Error(), "comicapi 3.2.0") || !strings.Contains(err.Error(), "pins.txt") {
 			t.Errorf("Bounds() with %q = %v; want an error naming comicapi 3.2.0, and what to change in pins.txt", entry, err)
 		}
@@ -172,7 +172,7 @@ func TestBoundsBadSpecifier(t *testing.T) {
 	// Each form PEP 440 allows is read
 	for _, entry := range []string{"pycountry~=2.10", "pycountry==1.*", "pycountry!=2.0.*,<3", "pycountry>=2.5.0.dev0,<3", "pycountry<4.0.0rc1"} {
 		locked := []Locked{{Name: "comicapi", Version: "3.2.0", Requires: []string{entry}}}
-		if _, _, err := Bounds(boundsFixture, nil, locked, nil, nil, DistEnvs("3.15.2")); err != nil {
+		if _, _, err := Bounds(boundsFixture, nil, locked, nil, nil, nil, DistEnvs("3.15.2")); err != nil {
 			t.Errorf("Bounds() with %q = %v; want it read", entry, err)
 		}
 	}
@@ -196,7 +196,7 @@ func TestBoundsScoped(t *testing.T) {
 		{Name: "Cython", Version: "3.2.9"},
 	}
 	scoped := map[string][]Locked{"jq": {{Name: "Cython", Version: "3.2.3"}, {Name: "jq-helper", Version: "1.0", Requires: []string{"Cython<3.2.5"}}}}
-	got, _, err := Bounds(pins, nil, locked, backends, scoped, DistEnvs("3.15.2"))
+	got, _, err := Bounds(pins, nil, locked, backends, scoped, nil, DistEnvs("3.15.2"))
 	if err != nil {
 		t.Fatal(err)
 	}

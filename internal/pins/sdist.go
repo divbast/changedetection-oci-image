@@ -17,47 +17,70 @@ import (
 	"strings"
 )
 
-// maxProject bounds the pyproject.toml SdistProject reads.
+// maxProject bounds the pyproject.toml and PKG-INFO ReadSdist reads.
 const maxProject = 1 << 20
 
-// SdistProject fetches f, a source release the lock takes, checks it
-// against its sha256, and returns the pyproject.toml at its top, and
-// where it is from. Only the archive is read: nothing in it runs.
-func SdistProject(ctx context.Context, c *PyPI, f File) (text []byte, where string, err error) {
-	where = f.URL + "#pyproject.toml"
+// maxSdist bounds a source release ReadSdist fetches: OpenCV's is over
+// 80 MB.
+const maxSdist = 512 << 20
+
+// Sdist is what ReadSdist reads from a source release: the
+// pyproject.toml at its top, or nil when it has none, and its PKG-INFO,
+// the metadata the wheel built from it carries; and where they are from.
+type Sdist struct {
+	Project, Metadata []byte
+	Where             string
+}
+
+// ReadSdist fetches f, a source release the lock takes, checks it against
+// its sha256, and returns the pyproject.toml and PKG-INFO at its top.
+// Only the archive is read: nothing in it runs. One with no PKG-INFO at
+// its top is an error.
+func ReadSdist(ctx context.Context, c *PyPI, f File) (Sdist, error) {
+	out := Sdist{Where: f.URL}
 	if !strings.HasSuffix(f.Name, ".tar.gz") {
-		return nil, "", fmt.Errorf("%s is no .tar.gz source release, whose pyproject.toml this tool reads", f.Name)
+		return out, fmt.Errorf("%s is no .tar.gz source release, whose pyproject.toml this tool reads", f.Name)
 	}
-	body, err := get(ctx, c.Client, f.URL, c.Delays)
+	body, err := getUpTo(ctx, c.Client, f.URL, c.Delays, maxSdist)
 	if err != nil {
-		return nil, "", err
+		return out, err
 	}
 	if h := sha256.Sum256(body); hex.EncodeToString(h[:]) != f.SHA256 {
-		return nil, "", fmt.Errorf("%s does not match the sha256 PyPI gives for it, %s", f.URL, f.SHA256)
+		return out, fmt.Errorf("%s does not match the sha256 PyPI gives for it, %s", f.URL, f.SHA256)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
-		return nil, "", fmt.Errorf("%s: %w", f.Name, err)
+		return out, fmt.Errorf("%s: %w", f.Name, err)
 	}
 	tr := tar.NewReader(gz)
 	for {
 		h, nextErr := tr.Next()
 		if errors.Is(nextErr, io.EOF) {
-			return nil, "", fmt.Errorf("%s holds no pyproject.toml at its top", f.Name)
+			break
 		}
 		if nextErr != nil {
-			return nil, "", fmt.Errorf("%s: %w", f.Name, nextErr)
+			return out, fmt.Errorf("%s: %w", f.Name, nextErr)
 		}
-		// <top>/pyproject.toml, and no deeper one
-		if h.Typeflag != tar.TypeReg || path.Base(h.Name) != "pyproject.toml" || strings.Count(path.Clean(h.Name), "/") != 1 {
+		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one
+		base := path.Base(h.Name)
+		if h.Typeflag != tar.TypeReg || (base != "pyproject.toml" && base != "PKG-INFO") || strings.Count(path.Clean(h.Name), "/") != 1 {
 			continue
 		}
-		if text, err = io.ReadAll(io.LimitReader(tr, maxProject+1)); err != nil {
-			return nil, "", fmt.Errorf("%s: %w", f.Name, err)
+		text, readErr := io.ReadAll(io.LimitReader(tr, maxProject+1))
+		if readErr != nil {
+			return out, fmt.Errorf("%s: %w", f.Name, readErr)
 		}
 		if len(text) > maxProject {
-			return nil, "", fmt.Errorf("%s's pyproject.toml is more than %d bytes", f.Name, maxProject)
+			return out, fmt.Errorf("%s's %s is more than %d bytes", f.Name, base, maxProject)
 		}
-		return text, where, nil
+		if base == "pyproject.toml" {
+			out.Project = text
+		} else {
+			out.Metadata = text
+		}
 	}
+	if out.Metadata == nil {
+		return out, fmt.Errorf("%s holds no PKG-INFO at its top", f.Name)
+	}
+	return out, nil
 }

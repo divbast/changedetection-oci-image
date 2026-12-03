@@ -490,7 +490,7 @@ zope-event==6.2
 # needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
 zope-interface==8.7
 
-# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks
 setuptools==84.2.1
 
 # builds aiohttp and brotli from source
@@ -499,7 +499,7 @@ pkgconfig==1.6.0
 # builds frozenlist, propcache and yarl from source, for their own build backend
 expandvars==1.1.2
 
-# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; lxml takes Cython below 3.3, charset-normalizer below 3.4
+# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; charset-normalizer's build hook asks for Cython below 3.4, which no bound reads
 cython==3.2.9
 
 # builds cryptography, frostwork, hf-xet, jiter, orjson, pydantic-core, rpds-py and tokenizers from source; jiter and pydantic-core take maturin 1.16.0 or later

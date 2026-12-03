@@ -9,7 +9,7 @@ ast-serialize==0.13.1 \
     --hash=sha256:77a6201b69ce42e919f2fd9a559138d5410b5d8afff7c3a6b1f500b0481ff7d8 \
     --hash=sha256:9f99786e0d62082a5b121b3437f3167562133711df22128de1e9886f57f0b226
 
-# pins.txt: builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; lxml takes Cython below 3.3, charset-normalizer below 3.4
+# pins.txt: builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; charset-normalizer's build hook asks for Cython below 3.4, which no bound reads
 cython==3.2.9 \
     --hash=sha256:a2b0e87f6b80790c929308ca0831d686f7a180feab684fe8cd4a4380bd96aaca
 
@@ -100,7 +100,7 @@ scikit-build==0.19.1 \
 scikit-build-core==1.1.2 \
     --hash=sha256:7f4f959a467692db50bdd1ea7ce1507f2c7972e6023b753ee302d169bc4cec85
 
-# pins.txt: builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks; charset-normalizer takes setuptools below 84.3
+# pins.txt: builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks
 setuptools==84.2.1 \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
 

@@ -376,7 +376,7 @@ func TestPlaywrightAsker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bounds, _, err := Bounds(pins, nil, []Locked{got, {Name: "pyee", Version: "13.0.1"}}, nil, nil, DistEnvs("3.15.2"))
+	bounds, _, err := Bounds(pins, nil, []Locked{got, {Name: "pyee", Version: "13.0.1"}}, nil, nil, nil, DistEnvs("3.15.2"))
 	if err != nil {
 		t.Fatal(err)
 	}

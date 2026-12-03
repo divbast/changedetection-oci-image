@@ -35,11 +35,16 @@ const tryTimeout = 2 * time.Minute
 // when nil, a try that failed to connect or that the server answered with
 // a 5xx or a 429. Any other answer but 200 fails at once, naming it.
 func get(ctx context.Context, client *http.Client, u string, delays []time.Duration) ([]byte, error) {
+	return getUpTo(ctx, client, u, delays, maxBody)
+}
+
+// getUpTo is get, reading at most limit bytes.
+func getUpTo(ctx context.Context, client *http.Client, u string, delays []time.Duration, limit int64) ([]byte, error) {
 	if delays == nil {
 		delays = DefaultDelays
 	}
 	for try := 0; ; try++ {
-		body, retry, err := getOnce(ctx, client, u)
+		body, retry, err := getOnce(ctx, client, u, limit)
 		if err == nil || !retry || try == len(delays) {
 			return body, err
 		}
@@ -51,7 +56,7 @@ func get(ctx context.Context, client *http.Client, u string, delays []time.Durat
 	}
 }
 
-func getOnce(ctx context.Context, client *http.Client, u string) (body []byte, retry bool, err error) {
+func getOnce(ctx context.Context, client *http.Client, u string, limit int64) (body []byte, retry bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, tryTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
@@ -67,9 +72,9 @@ func getOnce(ctx context.Context, client *http.Client, u string) (body []byte, r
 		retry = resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
 		return nil, retry, fmt.Errorf("fetch %s: %s", u, resp.Status)
 	}
-	body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err == nil && len(body) > maxBody {
-		err = fmt.Errorf("fetch %s: more than %d bytes", u, maxBody)
+	body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err == nil && int64(len(body)) > limit {
+		err = fmt.Errorf("fetch %s: more than %d bytes", u, limit)
 	}
 	if err != nil {
 		return nil, true, err

@@ -100,14 +100,17 @@ const fetchers = 8
 //     is for is an error, since nothing would hold it to the pins;
 //   - files.txt, every file of the locks by its sha256 and its URL, once;
 //   - renovate-bounds.json, a Renovate preset with a rule for each pin
-//     that upstream or a package of either lock bounds, as Bounds says,
+//     that upstream, a package of either lock, or a source release's
+//     [build-system], as BuildAskers reads it, bounds, as Bounds says,
 //     so Renovate proposes no version of it the build would refuse,
 //     Playwright's requirements among them, as PlaywrightAsker gives them,
 //     and one that holds playwright-python's tags to the range upstream's
 //     Dockerfile asks of playwright, as PlaywrightTags says;
 //   - pins.txt, with each runtime pin that Playwright's pyproject.toml
 //     asks for at another version moved, as FollowPlaywrightRequirements
-//     says, and each pin for Playwright's build alone that
+//     says, and each build.lock pin a source release's [build-system]
+//     asks for at another version moved, as FollowBuildRequirements says,
+//     and each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
 //     version, as SetScopeBackends writes it, and each pin for another
 //     package's build alone at the version that package's locked source
@@ -242,7 +245,11 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	// ==: Playwright's from its tag, each other package's from its locked
 	// source release. pins.txt's pins for those builds are set to them, and
 	// read again; the runtime pins are left as they are.
-	projects, err := scopeProjects(ctx, src, &pypi, cf, pins, locked)
+	sdists, err := readSdists(ctx, &pypi, locked)
+	if err != nil {
+		return nil, nil, err
+	}
+	projects, err := scopeProjects(ctx, src, sdists, cf, pins, locked)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -270,6 +277,36 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	if err != nil {
 		return nil, nil, err
 	}
+	envs := DistEnvs(args.PythonFullVersion)
+	playwrightVersion, err := arg(cf, "PLAYWRIGHT_VERSION")
+	if err != nil {
+		return nil, nil, err
+	}
+	// A new release of a package built from source can ask for a build
+	// backend build.lock's is not; its own pull request then moves
+	// pins.txt's pin, and build.lock is written again from it
+	sources := map[string][]byte{}
+	for name, s := range sdists {
+		sources[name] = s.Project
+	}
+	builds, err := BuildAskers(locked, sources, pins, projects[PlaywrightScope].text, playwrightVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+	followedBuild, buildMoves, err := FollowBuildRequirements(ctx, &pypi, pinsTxt, pins, builds, backends, envs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(buildMoves) > 0 {
+		notes = append(notes, buildMoves...)
+		pinsTxt = followedBuild
+		if pins, err = ParsePins(bytes.NewReader(pinsTxt)); err != nil {
+			return nil, nil, err
+		}
+		if backends, err = choose(ctx, &pypi, Build(pins), chooseBuild); err != nil {
+			return nil, nil, err
+		}
+	}
 	scoped := map[string][]Locked{}
 	for scope, pinned := range Scoped(pins) {
 		if scoped[scope], err = choose(ctx, &pypi, pinned, chooseBuild); err != nil {
@@ -287,7 +324,6 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 				"install it in the venv %s builds in, or drop the pins", scope, ScopedLockPath(scope), scope)
 		}
 	}
-	envs := DistEnvs(args.PythonFullVersion)
 	extras, err := Extras(reqs, locked, envs)
 	if err != nil {
 		return nil, nil, err
@@ -295,15 +331,11 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	if extrasErr := CheckExtras(extras, locked, envs); extrasErr != nil {
 		return nil, nil, extrasErr
 	}
-	playwrightVersion, err := arg(cf, "PLAYWRIGHT_VERSION")
-	if err != nil {
-		return nil, nil, err
-	}
 	playwright, err := PlaywrightAsker(projects[PlaywrightScope].text, projects[PlaywrightScope].where, playwrightVersion)
 	if err != nil {
 		return nil, nil, err
 	}
-	bounds, groups, err := Bounds(pins, reqs, append(slices.Clone(locked), playwright), backends, scoped, envs)
+	bounds, groups, err := Bounds(pins, reqs, append(slices.Clone(locked), playwright), backends, scoped, builds, envs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -512,12 +544,43 @@ type project struct {
 	where string
 }
 
+// readSdists fetches the source release of each package of locked the
+// lock builds from source, a few at once, checks each against its sha256,
+// and returns what ReadSdist reads of each, by the package's normalised
+// name.
+func readSdists(ctx context.Context, c *PyPI, locked []Locked) (map[string]Sdist, error) {
+	var from []Locked
+	for _, l := range locked {
+		if l.FromSource {
+			from = append(from, l)
+		}
+	}
+	got := make([]Sdist, len(from))
+	errs := make([]error, len(from))
+	slots := make(chan struct{}, fetchers)
+	var wg sync.WaitGroup
+	for i, l := range from {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			got[i], errs[i] = ReadSdist(ctx, c, l.Files[0])
+		})
+	}
+	wg.Wait()
+	out := map[string]Sdist{}
+	for i, l := range from {
+		out[Normalize(l.Name)] = got[i]
+	}
+	return out, errors.Join(errs...)
+}
+
 // scopeProjects returns, by scope, the pyproject.toml of each package
 // pins.txt pins backends for the build of alone, and of Playwright,
 // always: Playwright's from playwright-python's tag, each other's from
-// the source release the lock takes of it, checked against its sha256. A
-// scope the lock builds no source release of is an error.
-func scopeProjects(ctx context.Context, src *Sources, c *PyPI, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
+// its source release, of sdists. A scope the lock builds no source
+// release of is an error, and so is one whose source release holds no
+// pyproject.toml.
+func scopeProjects(ctx context.Context, src *Sources, sdists map[string]Sdist, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
 	text, where, err := playwrightProjectFile(ctx, src, cf)
 	if err != nil {
 		return nil, err
@@ -532,10 +595,11 @@ func scopeProjects(ctx context.Context, src *Sources, c *PyPI, cf []byte, pins [
 			return nil, fmt.Errorf("pins.txt pins build backends for %s's build alone, and the lock builds no %s from source: "+
 				"say %q only of a package it builds from source, or of %s", scope, scope, KindBuild+"<package> alone", PlaywrightScope)
 		}
-		if text, where, err = SdistProject(ctx, c, locked[i].Files[0]); err != nil {
-			return nil, err
+		s := sdists[scope]
+		if s.Project == nil {
+			return nil, fmt.Errorf("%s holds no pyproject.toml at its top", locked[i].Files[0].Name)
 		}
-		out[scope] = project{text, where}
+		out[scope] = project{s.Project, s.Where + "#pyproject.toml"}
 	}
 	return out, nil
 }

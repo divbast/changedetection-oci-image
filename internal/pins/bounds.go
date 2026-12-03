@@ -92,7 +92,9 @@ func ParseRequiresDist(entry string) (name, spec, marker string, err error) {
 // package's whose Requires-Dist names it, from locked for a runtime pin
 // and from backends for a build.lock one, and from scoped's backends of
 // its package laid over backends for a pin of one package's build alone,
-// since each is one environment.
+// since each is one environment; and, for a build.lock pin, each build's
+// of builds, what a source release's [build-system] asks of the venv it
+// builds in, as BuildAskers gives them.
 // A Requires-Dist marker is judged for each of envs, as pip check judges
 // it, and a requirement any of them takes counts; for a package asked for
 // with extras, by reqs or another package, as Extras finds them, so does
@@ -110,7 +112,7 @@ func ParseRequiresDist(entry string) (name, spec, marker string, err error) {
 // which Renovate would refuse for the whole repository, is an error
 // naming the package that asks. Bounds come in the order of their
 // normalised names, and Groups in the order of their askers'.
-func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, scoped map[string][]Locked, envs []MarkerEnv) ([]Bound, []Group, error) {
+func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, scoped map[string][]Locked, builds []Locked, envs []MarkerEnv) ([]Bound, []Group, error) {
 	upstream := map[string]string{}
 	for _, r := range reqs {
 		upstream[Normalize(r.Name)] = r.Specifier
@@ -126,6 +128,16 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, scoped ma
 	built, err := asked(backends, envs, nil)
 	if err != nil {
 		return nil, nil, err
+	}
+	sources, err := asked(builds, envs, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	for key, asks := range sources {
+		for _, a := range asks {
+			a.build = true
+			built[key] = append(built[key], a)
+		}
 	}
 	by := map[string]map[string][]ask{DepRuntime: runtime, DepBuild: built}
 	for scope, l := range scoped {
@@ -158,7 +170,7 @@ func Bounds(pins []Pin, reqs []Requirement, locked, backends []Locked, scoped ma
 			}
 		}
 		for _, a := range by[o.pin.DepType()][key] {
-			if _, ok := byKey[pinKey(o.pin.DepType(), a.name)]; ok && ownVersion(a) {
+			if _, ok := byKey[pinKey(o.pin.DepType(), a.name)]; ok && !a.build && ownVersion(a) {
 				o.pairs[len(o.sources)] = a
 				o.sources = append(o.sources, "")
 				continue
@@ -222,11 +234,21 @@ func Overlay(base, top []Locked) []Locked {
 	return append(out, top...)
 }
 
-// ask is one package's specifier for another.
-type ask struct{ name, version, spec string }
+// ask is one package's specifier for another: of its Requires-Dist, or,
+// when build is true, of its [build-system] requires.
+type ask struct {
+	name, version, spec string
+	build               bool
+}
 
-// who is the asking package, as "name version".
-func (a ask) who() string { return a.name + " " + a.version }
+// who is the asking package, as "name version", or "name version's
+// build" for what its build asks.
+func (a ask) who() string {
+	if a.build {
+		return a.name + " " + a.version + "'s build"
+	}
+	return a.name + " " + a.version
+}
 
 // ownVersion reports whether a asks, with == alone, for the asker's own
 // version.

@@ -39,29 +39,49 @@ func tarGz(t *testing.T, files map[string]string) []byte {
 	return b.Bytes()
 }
 
-// TestSdistProject reads the pyproject.toml at a source release's top,
-// never a deeper one, and refuses a file whose sha256 differs from PyPI's
-// or that holds none at its top.
-func TestSdistProject(t *testing.T) {
+// TestReadSdistProject reads the pyproject.toml at a source release's
+// top, never a deeper one, and refuses a file whose sha256 differs from
+// PyPI's.
+func TestReadSdistProject(t *testing.T) {
 	t.Parallel()
-	good := tarGz(t, map[string]string{"jq-1.13.0/pyproject.toml": "top", "jq-1.13.0/deps/pyproject.toml": "deep"})
-	none := tarGz(t, map[string]string{"jq-1.13.0/deps/pyproject.toml": "deep"})
+	good := tarGz(t, map[string]string{"jq-1.13.0/pyproject.toml": "top", "jq-1.13.0/deps/pyproject.toml": "deep", "jq-1.13.0/PKG-INFO": "Name: jq\n"})
+	none := tarGz(t, map[string]string{"jq-1.13.0/deps/pyproject.toml": "deep", "jq-1.13.0/PKG-INFO": "Name: jq\n"})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(map[string][]byte{"/good.tar.gz": good, "/none.tar.gz": none}[r.URL.Path])
 	}))
 	t.Cleanup(srv.Close)
 	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-	text, _, err := SdistProject(t.Context(), c, File{Name: "good.tar.gz", URL: srv.URL + "/good.tar.gz", SHA256: sum(good)})
-	if err != nil || string(text) != "top" {
-		t.Errorf("SdistProject() = %q, %v; want the top pyproject.toml", text, err)
+	got, err := ReadSdist(t.Context(), c, File{Name: "good.tar.gz", URL: srv.URL + "/good.tar.gz", SHA256: sum(good)})
+	if err != nil || string(got.Project) != "top" {
+		t.Errorf("ReadSdist() = %q, %v; want the top pyproject.toml", got.Project, err)
 	}
-	for _, tt := range []struct{ name, file, sha, want string }{
-		{"wrong-sha", "good.tar.gz", sum(none), "sha256"},
-		{"no-top", "none.tar.gz", sum(none), "no pyproject.toml at its top"},
-	} {
-		if _, _, err := SdistProject(t.Context(), c, File{Name: tt.file, URL: srv.URL + "/" + tt.file, SHA256: tt.sha}); err == nil || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("%s: SdistProject() = %v; want an error naming %q", tt.name, err, tt.want)
-		}
+	if got, err = ReadSdist(t.Context(), c, File{Name: "none.tar.gz", URL: srv.URL + "/none.tar.gz", SHA256: sum(none)}); err != nil || got.Project != nil {
+		t.Errorf("ReadSdist() of a release with no top pyproject.toml = %q, %v; want none, never the deeper one", got.Project, err)
+	}
+	if _, err = ReadSdist(t.Context(), c, File{Name: "good.tar.gz", URL: srv.URL + "/good.tar.gz", SHA256: sum(none)}); err == nil || !strings.Contains(err.Error(), "sha256") {
+		t.Errorf("ReadSdist() of a file whose sha256 differs = %v; want an error naming the sha256", err)
+	}
+}
+
+// TestReadSdist reads a source release's PKG-INFO beside its
+// pyproject.toml, takes one with no pyproject.toml as one asking nothing,
+// and refuses one with no PKG-INFO at its top.
+func TestReadSdist(t *testing.T) {
+	t.Parallel()
+	legacy := tarGz(t, map[string]string{"feedgen-1.0.0/setup.py": "", "feedgen-1.0.0/PKG-INFO": "Name: feedgen\nLicense: BSD\n"})
+	bare := tarGz(t, map[string]string{"feedgen-1.0.0/setup.py": "", "feedgen-1.0.0/docs/PKG-INFO": "Name: deep\n"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(map[string][]byte{"/legacy.tar.gz": legacy, "/bare.tar.gz": bare}[r.URL.Path])
+	}))
+	t.Cleanup(srv.Close)
+	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	got, err := ReadSdist(t.Context(), c, File{Name: "legacy.tar.gz", URL: srv.URL + "/legacy.tar.gz", SHA256: sum(legacy)})
+	if err != nil || got.Project != nil || string(got.Metadata) != "Name: feedgen\nLicense: BSD\n" {
+		t.Errorf("ReadSdist() = %+v, %v; want no pyproject.toml and the top PKG-INFO", got, err)
+	}
+	if _, err = ReadSdist(t.Context(), c, File{Name: "bare.tar.gz", URL: srv.URL + "/bare.tar.gz", SHA256: sum(bare)}); err == nil || !strings.Contains(err.Error(), "no PKG-INFO") {
+		t.Errorf("ReadSdist() of a release with no PKG-INFO at its top = %v; want an error saying so", err)
 	}
 }

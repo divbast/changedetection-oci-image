@@ -216,26 +216,38 @@ func dependencies(project []byte) ([]byte, bool) {
 }
 
 // array returns the body of the TOML array opener opens in project, up to
-// the ] that closes it outside any quoted string, or false when there is
-// none.
+// the ] that closes it outside any quoted string, with its comments left
+// out, or false when there is none. A comment runs from a # outside any
+// quoted string to the line's end, so a quote or a bracket in one is no
+// part of the array.
 func array(project []byte, opener *regexp.Regexp) ([]byte, bool) {
 	loc := opener.FindIndex(project)
 	if loc == nil {
 		return nil, false
 	}
-	body := project[loc[1]:]
+	var out []byte
 	var quote byte
-	for i, c := range body {
+	comment := false
+	for _, c := range project[loc[1]:] {
 		switch {
+		case comment:
+			if c != '\n' {
+				continue
+			}
+			comment = false
 		case quote != 0:
 			if c == quote {
 				quote = 0
 			}
 		case c == '"' || c == '\'':
 			quote = c
+		case c == '#':
+			comment = true
+			continue
 		case c == ']':
-			return body[:i], true
+			return out, true
 		}
+		out = append(out, c)
 	}
 	return nil, false
 }

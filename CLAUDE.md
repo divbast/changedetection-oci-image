@@ -225,10 +225,21 @@ the same machine.
   it, in the same run. With none old enough, it fails, naming the newest,
   as above. main's bounds, which hold those pins to the old Playwright,
   would otherwise keep Renovate from ever proposing the move
+- **Every source release's `[build-system]` bounds build.lock.** The
+  tool reads the `pyproject.toml` of each source release the lock takes,
+  from the archive, checked by its sha256 and never run, and
+  Playwright's, from its tag, and `renovate-bounds.json` holds each build.lock pin to what they
+  ask of it (`BuildAskers`), leaving out what a build alone pins for
+  itself. When a package's pull request moves it to a release that asks
+  for a backend build.lock's pin is not, its post-upgrade run
+  (`FollowBuildRequirements`) moves that pin to the newest final release
+  that meets every build and backend that asks for it, is not yanked, and
+  was uploaded at least 3 days ago, and writes build.lock again; with none
+  old enough, it fails, as above. What a build backend's hook asks for
+  while it runs, as charset-normalizer's for Cython, is in no
+  `pyproject.toml`: the build's `--check-build-dependencies` alone holds it
 - **Nothing resolves dependencies.** Every package is named in the locks,
-  and the build's `pip check` fails on one that is not. A source build's
-  own requirements are in its source release alone, so a bound on one is
-  a hand-written rule in `renovate.json`, as setuptools' and Cython's are
+  and the build's `pip check` fails on one that is not
 
 ## Where the shared parts live
 

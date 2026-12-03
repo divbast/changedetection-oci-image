@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/changedetection-oci-image/internal/pins"
 )
@@ -95,14 +96,20 @@ pywin32; platform_system == "Windows"
 	optionsPath = "/owner/other/" + commit + "/requirements.txt"
 )
 
-// sdistOf is a source release's .tar.gz holding pyproject.toml, with the
-// [build-system] requires given, under its top directory, top.
+// sdistOf is a source release's .tar.gz holding its PKG-INFO and
+// pyproject.toml, with the [build-system] requires given, under its top
+// directory, top; or, with none given, no pyproject.toml, as a release
+// built by setup.py alone.
 func sdistOf(top string, requires ...string) []byte {
-	project := "[build-system]\nrequires = [\"" + strings.Join(requires, "\", \"") + "\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+	files := map[string]string{top + "/PKG-INFO": "Metadata-Version: 2.1\nName: " + top + "\n"}
+	if len(requires) > 0 {
+		files[top+"/pyproject.toml"] = "[build-system]\nrequires = [\"" + strings.Join(requires, "\", \"") + "\"]\nbuild-backend = \"setuptools.build_meta\"\n"
+		files[top+"/tests/pyproject.toml"] = "[build-system]\nrequires = []\n"
+	}
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
 	tw := tar.NewWriter(gz)
-	for name, data := range map[string]string{top + "/pyproject.toml": project, top + "/tests/pyproject.toml": "[build-system]\nrequires = []\n"} {
+	for name, data := range files {
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data))}); err != nil {
 			panic(err)
 		}
@@ -119,19 +126,33 @@ func sdistOf(top string, requires ...string) []byte {
 	return b.Bytes()
 }
 
-// sdists are the source releases the test's PyPI serves the bytes of: the
-// ones a build alone is pinned for, whose [build-system] the tool reads.
+// sdists are the source releases whose [build-system] the tool reads: the
+// ones a build alone is pinned for, and OpenCV's, which bounds build.lock's
+// setuptools. The test's PyPI serves each other source release as one
+// with no pyproject.toml.
 var sdists = map[string][]byte{
-	"ujson-6.0.0.tar.gz":         sdistOf("ujson-6.0.0", "setuptools==80.9.0"),
-	"cryptography-50.0.2.tar.gz": sdistOf("cryptography-50.0.2", "maturin==1.14.1", "cffi>=2.0"),
+	"ujson-6.0.0.tar.gz":                      sdistOf("ujson-6.0.0", "setuptools>=80"),
+	"cryptography-50.0.2.tar.gz":              sdistOf("cryptography-50.0.2", "maturin==1.14.1", "cffi>=2.0"),
+	"opencv-python-headless-4.13.0.92.tar.gz": sdistOf("opencv-python-headless-4.13.0.92", "setuptools<83", "pip"),
+}
+
+// plainSdist is each other source release the test's PyPI serves.
+var plainSdist = sdistOf("release-1.0")
+
+// sdist is the source release of that name, as the test's PyPI serves it.
+func sdist(name string) []byte {
+	if data, ok := sdists[name]; ok {
+		return data
+	}
+	return plainSdist
 }
 
 // digest is the sha256 the test's PyPI gives the file of that name: of
 // its bytes when it serves them, and else of its name.
 func digest(name string) string {
-	data, ok := sdists[name]
-	if !ok {
-		data = []byte(name)
+	data := []byte(name)
+	if strings.HasSuffix(name, ".tar.gz") {
+		data = sdist(name)
 	}
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:])
@@ -192,6 +213,7 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 		"/pypi/cryptography/50.0.2/json": release("cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl", "cryptography-50.0.2.tar.gz"),
 		"/pypi/setuptools/82.0.1/json":   release("setuptools-82.0.1-py3-none-any.whl", "setuptools-82.0.1.tar.gz"),
 		"/pypi/setuptools/80.9.0/json":   release("setuptools-80.9.0-py3-none-any.whl", "setuptools-80.9.0.tar.gz"),
+		"/pypi/setuptools/83.0.0/json":   release("setuptools-83.0.0-py3-none-any.whl", "setuptools-83.0.0.tar.gz"),
 		"/pypi/pillow/13.0.0/json":       release("pillow-13.0.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "pillow-13.0.0.tar.gz"),
 		"/pypi/psycopg2/2.9.13/json":     release("psycopg2-2.9.13.tar.gz"),
 		"/pypi/opencv-python-headless/4.13.0.92/json": release("opencv_python_headless-4.13.0.92-cp37-abi3-manylinux_2_28_x86_64.whl",
@@ -222,6 +244,15 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 			_, _ = w.Write([]byte(optionsRequirements))
 		case sdists[strings.TrimPrefix(r.URL.Path, "/files/")] != nil:
 			_, _ = w.Write(sdists[strings.TrimPrefix(r.URL.Path, "/files/")])
+		case strings.HasPrefix(r.URL.Path, "/files/") && strings.HasSuffix(r.URL.Path, ".tar.gz"):
+			_, _ = w.Write(plainSdist)
+		case r.URL.Path == "/pypi/setuptools/json":
+			// setuptools' releases, each uploaded long enough ago
+			old := time.Now().Add(-30 * 24 * time.Hour).Format(time.RFC3339)
+			_ = json.NewEncoder(w).Encode(map[string]any{"releases": map[string]any{
+				"82.0.1": []map[string]any{{"upload_time_iso_8601": old, "yanked": false}},
+				"83.0.0": []map[string]any{{"upload_time_iso_8601": old, "yanked": false}},
+			}})
 		case pypi[r.URL.Path] != nil:
 			_ = json.NewEncoder(w).Encode(map[string]any{"urls": pypi[r.URL.Path], "info": map[string]any{"requires_dist": requires[r.URL.Path]}})
 		default:
@@ -307,13 +338,15 @@ func checkLocks(t *testing.T, dir string) {
 		`"allowedVersions": "<51,>=3.0,>=40"`,
 		`"matchDepNames": [` + "\n" + `        "microsoft/playwright-python"`,
 		`"allowedVersions": "/^v?1\\.56\\.[0-9]+$/"`,
+		`"description": "setuptools: opencv-python-headless 4.13.0.92's build requires <83; playwright 1.56.0's build requires ==82.0.1; ujson 6.0.0's build requires >=80."`,
+		`"allowedVersions": "<83,==82.0.1,>=80"`,
 	} {
 		if !strings.Contains(bounds, want) {
 			t.Errorf("renovate-bounds.json =\n%s\nwant it to hold %s", bounds, want)
 		}
 	}
-	if n := strings.Count(bounds, `"allowedVersions"`); n != 2 {
-		t.Errorf("renovate-bounds.json holds %d rules; want cryptography's and playwright-python's tags'", n)
+	if n := strings.Count(bounds, `"allowedVersions"`); n != 3 {
+		t.Errorf("renovate-bounds.json holds %d rules; want cryptography's, build.lock's setuptools' and playwright-python's tags'", n)
 	}
 	if got := read(t, dir, "Containerfile"); got != containerfile {
 		t.Error("the Containerfile changed, which the tool only reads")
@@ -798,4 +831,27 @@ func TestScopedLockInstalled(t *testing.T) {
 	if code, _, errs := runIn(t, src, dir, "-check"); code != 1 || !strings.Contains(errs, "python/build-ujson.lock") || !strings.Contains(errs, "Containerfile") {
 		t.Errorf("-check with build-ujson.lock in no build stage = %d, %q; want 1, naming it", code, errs)
 	}
+}
+
+// TestSourceBuildFollows is a package built from source whose release asks
+// for a setuptools build.lock's is not: generate moves pins.txt's build
+// setuptools into what it asks, in the same run, and writes build.lock
+// from it, so the pull request that moves the package carries the move.
+func TestSourceBuildFollows(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	src.PyPI.Delays = []time.Duration{}
+	dir := repo(t, requirements)
+	moved := strings.Replace(pinsTxt, "setuptools==82.0.1", "setuptools==83.0.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, "python", "pins.txt"), []byte(moved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runIn(t, src, dir)
+	if code != 0 || !strings.Contains(errs, "opencv-python-headless 4.13.0.92's build requires setuptools<83") {
+		t.Fatalf("generate = %d; stderr: %s; want 0, and a note naming OpenCV's setuptools<83", code, errs)
+	}
+	if got := read(t, dir, "python/pins.txt"); got != pinsTxt {
+		t.Errorf("pins.txt =\n%s\nwant build.lock's setuptools moved back to 82.0.1", got)
+	}
+	checkLocks(t, dir)
 }
