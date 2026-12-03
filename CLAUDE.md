@@ -1,33 +1,23 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause -->
 <!-- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> -->
 
-# oci-image-template
+# changedetection-oci-image
 
-A minimal working divbast app: one page served by a stdlib Go server, in a
-container image that runs at zero Linux capabilities, with no new
-privileges, on a read-only root filesystem as a non-root user. Every new
-divbast image repository is made from it, by its entry in `divbast/infra`,
-and then changed as the README's "Making a new app" says, in that order:
-a Go app keeps the Go core, a PHP app moves the PHP layer, `layers/php`,
-into place, a .NET app the .NET layer, `layers/dotnet`, a Python app the
-Python layer, `layers/python`, and a Node app the Node layer,
-`layers/node`.
+[changedetection.io](https://github.com/dgtlmoon/changedetection.io), which
+watches web pages for changes and sends notifications, in a container image
+that runs at zero Linux capabilities, with no new privileges, on a
+read-only root filesystem as uid 65532, with no shell. It is built on
+Docker Hardened Images' Python, from upstream's release tag by commit, with
+every Python package locked by sha256. Pages that need a browser are
+fetched through `ghcr.io/divbast/chromium`, which divbast publishes from
+`divbast/chromium-oci-image`.
 
-It publishes nothing to ghcr.io: its publish job rehearses. The divbast
-organisation's settings, rulesets and Renovate wiring live in
-`divbast/infra`.
-
-What makes the image this app's lives here: the Containerfile, the app
-(`cmd/template`, `internal/server`), and the acceptance tests, beside the
-PHP layer: its Containerfile fragment, Caddy and PHP configuration, page,
-and health probe and endpoint; beside the .NET layer: its whole
-Containerfile, demo app, health probe and build-stage checks; and beside
-the Python layer: its whole Containerfile, demo, health probe, lock tool
-and locks; and beside the Node layer: its whole Containerfile, demo, PID
-1 and health probe, pnpm pin tool and build-stage checks. The pipeline
-around it is shared, and reaches this repository at a pinned commit:
-[Where the shared parts live](#where-the-shared-parts-live) says what comes
-from where.
+The image is to be `ghcr.io/divbast/changedetection`, tagged with
+upstream's version and `latest`; until its first publish, the publish
+job rehearses. Its PID 1, `divbast-changedetection serve`, checks
+its settings and `/datastore`, makes the browser's address from the
+token, and runs the app. The organisation's settings, rulesets and
+Renovate wiring live in `divbast/infra`.
 
 ## CRITICAL: Git Commit Message Format
 
@@ -59,569 +49,333 @@ this project's one record of LLM involvement.
 
 ## The confinement contract
 
-These are the guarantees the image makes. A change that breaks any of them is a
-breaking change.
-
 | Property | Value |
 |---|---|
 | Capabilities | **none** (`--cap-drop ALL`) |
-| Privileges | **no new ones** (`--security-opt no-new-privileges`), under the engine's **seccomp** filter |
+| Privileges | **no new ones** (`--security-opt no-new-privileges`), under the engine's default seccomp filter |
 | Root filesystem | **read-only** |
 | User | uid/gid **65532**, never root |
-| Listen port | **8080** for the page — never 80 |
-| Health port | **8081** — health only, never serves the page, meant to stay unpublished |
-| Other listeners | **none** |
-| tmpfs required | exactly one: `/tmp`, at **16 MiB**, `noexec,nosuid,nodev` |
-| Writable mounts | `/tmp` alone, and nothing written can run; on Podman, `--read-only-tmpfs=false` |
-| Volume | **none** |
-| Outbound network | **none** |
-| Shell, package manager | **none** |
-| Processes | **one**, the app as PID 1: `template serve` |
-| Healthy | the shipped probe, `template health`: `/healthz` **200** and loopback `GET /` **exactly** `Hello from oci-image-template` |
-| Engine healthcheck | Docker runs it automatically. **Podman does not** — pass `--health-cmd` yourself |
+| Port | **5000**, on `::` (`0.0.0.0` where the kernel has no IPv6); a user's `LISTEN_HOST` wins. Nothing else listens |
+| tmpfs required | exactly one: `/tmp`, **2 GiB**, `noexec,nosuid,nodev`, which the suite gives every container (`tmpfsSize`) |
+| Writable | `/datastore`, a volume, uid 65532's, and `/tmp`. No `VOLUME` |
+| Shell, package manager | **none** of the system's; DHI's Python runtime ships pip, setuptools and wheel, which nothing runs, and the app's venv has no pip |
+| Processes | PID 1 `divbast-changedetection serve`; under it `/app/venv/bin/python /app/changedetection.py -d /datastore`, and what it starts: `pdftohtml`, the processes of its process pool, Playwright's driver on DHI's Node. PID 1 reaps every orphan |
+| Healthy | `divbast-changedetection health`: `GET /login` answers **200**, over HTTPS when `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE` are both set; 5000 listened on, on every address. `HEALTHCHECK` every 30 s, timeout 10 s, start period 60 s, 3 retries |
+| Stop | SIGTERM or SIGINT: one SIGTERM to the app; exit 0 when it ends as a stop; after **8 s** (`supervise.StopBound`), SIGKILL to its process group and exit 137 |
+| Outbound | what the user sets up; upstream's two example watches on a new datastore. The version check is off (`DISABLE_VERSION_CHECK=true`) |
+| Browser | `CHROMIUM_TOKEN_FILE` or `CHROMIUM_TOKEN` (at least 32 characters), `CHROMIUM_HOST` (`chromium`), `CHROMIUM_PORT` (`3000`) make `PLAYWRIGHT_DRIVER_URL`; a user's `PLAYWRIGHT_DRIVER_URL` wins; with none, pages are fetched without a browser |
 
-- **Podman never sees this image's `HEALTHCHECK`.** Its `libimage` reads a
-  healthcheck only from a Docker-media-type manifest; divbast images publish
-  as an OCI index, so Podman's OCI inspection branch never reaches the
-  config's healthcheck field — no version of Podman does. Give Podman users
-  `--health-cmd '["/usr/local/bin/template","health"]'`
-  (a Quadlet's `HealthCmd=` takes the same value) — no leading `"CMD"`,
-  because Podman before 5.8.0 re-splits such an array into one token instead
-  of running it. Tracked upstream as podman/podman#25454 and #18904. The
-  contract suite checks the image's `HEALTHCHECK` is that array in exec
-  form, and has each engine judge the container: Docker by the image's
-  `HEALTHCHECK`, Podman by the same array passed as `--health-cmd`
-- **The shipped probe asserts two halves, and neither implies the other.**
-  `/healthz` on 8081 shows the server runs, but never goes through 8080's
-  routes. Only the page's exact answer proves the app port serves the app.
-  Anything checking this image should run the probe rather than
-  reimplement either half. It prints nothing when healthy, which the
-  contract's `health-probe` check asserts; each failure is a line,
-  `<check>: <reason>`: with no shell, the engine's health log is the only
-  record of why
-- **8080 is an allowlist.** It serves `/`, and answers 404 with an empty
-  body to everything else, `/index.php` and `/healthz` included, and so
-  does 8081 to all but `/healthz`. `TestServes` asks for `/index.php`,
-  `/healthz` and a path nothing names, and fails on any answer but an
-  empty 404; the contract's `health-port-only` check fails on `/healthz`
-  answering on 8080
-- **Nothing listens but 8080 and 8081.** The contract suite reads the
-  kernel's socket tables and fails on any other TCP port a process in the
-  container listens on, and on any UDP socket one holds
-- **One process, always, and it stops when told.** The app is the
-  ENTRYPOINT, so it is PID 1. Nothing runs before it: it has no state to
-  prepare and no environment to read. The kernel drops a signal PID 1 does
-  not handle, so the app handles SIGTERM and SIGINT itself, finishes what
-  it is answering within 5 s and exits 0; `TestStopsPromptly` fails on a
-  stop that takes longer, or any other exit. Do not add a supervisor or a
-  second long-running process
-- **Zero egress.** The app opens no connection out. The contract suite
-  proves the image serves and is healthy on a genuinely `--internal`
-  network, and cannot connect out
+- **The token is visible to the app's users, by decision.** The app
+  writes the whole browser URL, token included, to its log, and shows it
+  to every logged-in user in its fetcher choices; upstream is not
+  patched. Upstream writes it at `INFO` on every check through the
+  browser (`_log_fetcher_capabilities`), so only `WARNING` or above
+  leaves those lines out, and an error from the browser connection can
+  still quote it. The README says so, and to keep the browser on a
+  network only the app shares, and advises `LOGGER_LEVEL=WARNING`. Never
+  claim the token guards against the app's own users, or that a log
+  level hides it
+- **`EXTRA_PACKAGES` is refused**, in one line pointing to the README's
+  plugin recipe, `test/acceptance/testdata/plugin/Containerfile`, which
+  the README copies word for word and `TestPluginRecipe` builds as it is.
+  A change to one changes the other
+- **A stop during a check that is still fetching outlasts the bound.**
+  Upstream's shutdown waits for the fetch's thread, and a fetch of a site
+  that never answers takes `DEFAULT_SETTINGS_REQUESTS_TIMEOUT` (45 s) for
+  each of upstream's retries: measured 5 min 42 s with the app alone. PID
+  1 then kills it at 8 s and exits 137, by decision: 8 s is final, and
+  the README explains the 137. What the app saved stays saved
+- **Every operator line is the approved text.** PID 1's lines are
+  `divbast-changedetection: <what happened>: <what to do>`, on stderr; the
+  probe's are `<check>: <reason>`. `cmd/divbast-changedetection`'s tests
+  hold each, and the suite matches the ones a container prints as whole
+  lines
 - **Nothing may add a shell or a package manager to the final image.** The
-  base is distroless; that is the point, and the contract's `no-shell` and
-  `no-package-manager` checks hold it there. What it removes is us running
-  apt, not the patching itself: `static-debian13` ships CA certificates and
-  time zones, and the PHP layer's `cc-debian13` libc6, libssl3t64,
-  libstdc++6, libgcc-s1, libgomp1, libzstd1 and zlib1g, all executable code
-  that takes CVEs. That obligation moves to the base image's own rebuilds —
-  and **nothing in this repository collects them on its own.** Rebuilding
-  an unchanged Containerfile does not pick them up. **Renovate is the
-  update path**: it runs every morning, after every merge to main and
-  whenever CI finishes on one of its branches, from
+  patching of what the DHI packages bring moves to the images' rebuilds,
+  which only Renovate collects
+
+## Measured facts
+
+Measured on arm64 (Apple Silicon, OrbStack, Docker 29.8) by a throwaway
+test sampling `/tmp` with `statvfs` every 10 ms; amd64 under emulation on
+the same machine.
+
+- **Image**: arm64 1,275,160,092 bytes unpacked, about 305 MB
+  compressed; amd64 about 314 MB compressed
+- **`/tmp`**: nothing written by a 400-page PDF watch, Playwright
+  screenshots of a 20,000-pixel page or the OpenCV comparison. A restore
+  is what fills it: werkzeug keeps the upload there, then upstream
+  unpacks the whole backup there (`MAX_RESTORE_UPLOAD_MB` 256,
+  `MAX_RESTORE_DECOMPRESSED_MB` 1024 by default). Peaks: 253 MiB for a
+  backup of 250 MB that does not compress; **1,082 MiB** for one that
+  unpacks to 1,000 MB; 515 MiB for a 540 MB upload the app then refused
+  as too large. 2 GiB is about twice the 1,082
+- **Stop**: idle 0.87–1.13 s; after PDF and restock checks 0.32–1.23 s;
+  during a fetch from a site that never answers, PID 1's SIGKILL at
+  8.2 s and exit 137, where the app alone took 5 min 42 s
+- **amd64**, under emulation: the same `/tmp` peaks, 0 bytes for the
+  PDF and screenshot work and 1,082 MiB for the 1,000 MB restore, with
+  272 MiB for the 250 MB one; idle stops 0.51–0.59 s, stops just after
+  checks 0.98–0.99 s, and the same forced stop at 8.2 s, with 137
+
+## Updates and publishing
+
+- **Renovate is the update path.** It runs every morning, after every
+  merge to main and whenever CI finishes on one of its branches, from
   `.github/workflows/renovate.yml`, which calls divbast/ci's
-  `renovate.yml`, as the org's `divbast-renovate` App, managed from
-  `divbast/infra`. After a merge it rebases every open PR left behind
-  main, since GitHub re-runs no checks when a base moves and a green check
-  on a stale base proves nothing. **It merges its own PRs** once every
-  check passes, with a squash, while the repository variable
-  `OCI_IMAGE_TEMPLATE_AUTOMERGE` is `enabled`; any other value stops
-  merging from the next run. A new major of divbast/ci, a raise of
-  `go.mod`'s `go` line, a .NET major, a Node major and a pnpm major wait
-  for approval on the Dependency Dashboard first. **A merge never
-  publishes.** `build.yml`'s daily run is the publishing slot, through
-  divbast/ci's `app-publish.yml`, and a manual run of `build` publishes at
-  once.
-  `.github/workflows/stall.yml`, through divbast/ci's `stall.yml`, fails
-  each day that updates have stopped flowing: a Renovate PR stuck, or
-  Renovate silent
-- **The publish job rehearses.** `build.yml` calls `app-publish.yml` with
-  `image: ghcr.io/divbast/oci-image-template` and `rehearse: true`. It
-  decides against that image on ghcr.io, which is never published, so
-  every slot and button run publishes, into a registry the job starts for
-  itself: push, a staging tag, a real attestation, its verification, the
-  version and `latest` tags, and the anonymous check. Nothing reaches
-  ghcr.io. `stall.yml` leaves out `slots`, which count the slots that
-  should have published. An app made from the template turns both around
-  in the README's step 8, and in its order: `slots` go on only once the
-  app's first image is public
-- **Every image the Containerfile builds from is verified first.** Before
-  `app-check.yml` builds anything, `divbast-verify-images` refuses any image
-  not pinned as `<name>:<tag>@sha256:<digest>`, and verifies the distroless
-  runtime's cosign signature by the distroless project; the `golang`
-  builder is held by its digest alone. A local `just build` does not
-  verify; `just ci-tools && .ci/bin/divbast-verify-images` does, with
-  cosign from `mise.toml`
-- **The binary must never carry a file capability.** A binary with a file
-  capability cannot be exec'd at all under `--cap-drop ALL` — it dies with
-  `Operation not permitted` and exit 126 — and the contract suite's
-  `file-capability` check, which runs `template version`, fails on one, as
-  `no-file-capability-xattr` fails on one anywhere in the image
-- **The application is one root-owned file, never written.** The binary
-  is `COPY`'d from the build stage, and the app writes nothing, not even to
-  `/tmp`
+  `renovate.yml`. It merges its own pull requests once every check passes
+  while the repository variable `CHANGEDETECTION_AUTOMERGE` is `enabled`;
+  any other value stops merging from the next run. A major of
+  `dhi.io/node` waits for approval on the Dependency Dashboard, by
+  `renovate.json`'s own rule, as the template's Node layer's does
+- **A merge never publishes.** `build.yml`'s daily run is the publishing
+  slot. For now its publish job keeps `rehearse: true`, which sends
+  everything to a registry inside the job; it is removed when the image is
+  ready to publish. `stall.yml` checks each day that updates still flow,
+  without the slot check until the first image is public
 
-### The PHP layer
+## The Python packages
 
-`layers/php` is the template's PHP app, kept for a PHP app to move into
-place: it is linted (PHPStan from `layers/php/composer.lock`, REUSE,
-ShellCheck) but never built. `Containerfile.fragment` holds the lines that
-build it, which Renovate's dockerfile manager reads by its name. That
-manager reads an `ARG` only where a `FROM` uses it, so every image a
-fragment pins sits where a `FROM` or a `COPY --from=` uses it: hence the
-fragment's `FROM ${RUNTIME_IMAGE}`, which the Containerfile has already.
-A layer added for another stack keeps to the same rule, and
-`renovate.json` stays out of it. Once in place, these hold of it, as they
-do of Baikal and LibreSpeed:
-
-- **The FrankenPHP binary is divbast/frankenphp's, by digest.** The
-  fragment copies it from `ghcr.io/divbast/frankenphp:baikal@sha256:…`, the
-  binary built for the Baikal image: the page needs only core PHP, so any
-  of divbast/frankenphp's binaries would do. `divbast-verify-images` has
-  gh verify that frankenphp's own `build.yml`, on its main, attested that
-  digest, and refuses the image named anywhere but that `COPY`'s
-  `--from=`: never in an `ARG`, a `LABEL` or a `RUN`. Upstream's own build
-  carries `cap_net_bind_service=ep`, which divbast/frankenphp refuses to
-  publish
-- **8080 is an allowlist in the Caddyfile.** **No `php_server`**: it hands
-  every path it finds no file for to `index.php`, so `/healthz` on 8080
-  would answer 200. Every route is a `handle` block, because Caddy sorts a
-  bare directive after the catch-all 404, and Caddy's admin API is off
-  (`admin off`)
-- **`/healthz` checks `ini`** from inside the server, and the page's
-  `PHP_SAPI` reads `frankenphp` only when FrankenPHP's server ran it.
-  `allow_url_fopen` is off
-- **The application tree stays root-owned and unwritten.** Caddy's own
-  state lives in `/tmp/caddy`, through `XDG_DATA_HOME` and
-  `XDG_CONFIG_HOME`. The fragment copies each file with no `--chmod`,
-  because `COPY --chmod` gives a directory it creates the file's mode, and
-  a directory of mode 0644 cannot be entered
-
-### The .NET layer
-
-`layers/dotnet` is the template's .NET app, kept for a .NET app to move
-into place, and like the PHP layer it is linted but never built. Its
-`Containerfile` is a whole one, which replaces the root one at step 0 and
-is written for the layout that leaves. It keeps the layer rule with no
-stand-in: each of its three pins sits where a `FROM` uses it. `just lint`
-runs `dotnet-lint`, which checks the demo is formatted as `dotnet format`
-leaves it and builds with every warning an error, in the SDK image the
-backend stage pins, then hadolint and `docker build --check` over the
-Containerfile. In CI, the lint job first verifies the layer's images,
-through `build.yml`'s `verify-containerfiles`, so none runs unverified.
-The Go gates, ShellCheck, shfmt and REUSE reach the rest through their own
-globs.
-
-- **Two build-stage checks guard a .NET major**, which would otherwise
-  show only as dotnet's own error, or as an app that will not start.
-  `test/global-json.sh` holds the SDK an upstream's `global.json` names to
-  the image's major and minor, then lets it roll forward to any later
-  feature band; `test/runtime-major.sh` holds the published app's
-  runtimeconfig to the runtime image's tag. Each fails a mismatch with the
-  steps to take, naming "A .NET major" below. Each is a build-stage check
-  under "Code quality"'s rules, and its Go test, `test/globaljson` or
-  `test/runtimemajor`, also checks the Containerfile runs it where it
-  must. The two scripts and their tests are prowlarr-oci-image's too,
-  byte for byte but for the SPDX line, so a change to one goes to both
-- **The demo has no `global.json`**, and its target framework is whichever
-  its SDK bundles. Renovate's NuGet manager would move a `global.json` on
-  its own, apart from the SDK image: a second SDK pin, free to disagree
-  with the first. An upstream's arrives with its source at build time,
-  where Renovate never sees it
-
-Once in place, these hold of it, and of Prowlarr too, except where a
-bullet says otherwise:
-
-- **Every stage is a Docker Hardened Image, by digest**, its signature by
-  Docker verified before anything is built: the SDK, the probe's Go, and
-  the runtime, `dhi.io/aspnetcore`, which has no shell or package manager.
-  Renovate moves the SDK and runtime in one pull request, since an app
-  needs the runtime patch its SDK knows
-- **The app is framework-dependent**, so a rebuild of the runtime image
-  patches the .NET it runs on. It is published offline, after a restore,
-  to `/app/bin`, with no target framework in any path; `/app/bin` is
-  root-owned and never written. Here it is also the runtime stage's
-  `WORKDIR`, and so ASP.NET Core's content root; Prowlarr's runtime stage
-  sets no `WORKDIR`
-- **One port, 8080, with health beside the page.** The apphost is PID 1
-  and the one listener, with .NET's diagnostics socket off. An upstream
-  .NET app cannot host a probe subcommand, so the probe, `divbast-template`,
-  is a static Go binary of its own, on the standard library, which the
-  `HEALTHCHECK` runs. The contract has no health port: `HealthPort` 0, and
-  `HealthPath` the app's own health endpoint, here `/healthz`, and
-  Prowlarr's `/ping`
-
-### A .NET major
-
-A .NET major moves by hand, about once per LTS, because neither of its two
-pull requests can go green alone: upstream's retargeted release needs the
-new SDK, and the SDK and runtime the Dashboard holds back cannot build or
-run the app upstream had before. The build-stage checks above fail each
-with a message naming this section; only an upstream with no
-`global.json` that retargets first fails on dotnet's own error instead.
-Each step needs the user's go-ahead:
-
-1. The app's Renovate PR is red with one of the checks' messages, where
-   `W` is the new .NET:
-   `ERROR: global.json asks for the .NET W SDK; … Approve the .NET W major …`
-   or `ERROR: the app targets .NET W; … Approve …`.
-2. Approve the major, the "dhi .NET SDK and runtime" group, on the
-   Dependency Dashboard. Renovate opens its PR, red on its own: a check
-   fails it with `ERROR: … A .NET major waits until … retargets …`, which
-   here is expected, and no reason to stop.
-3. On a branch from main, take both Renovate commits with
-   `git cherry-pick -S`, open a PR, and merge it when green.
-4. Close the two Renovate PRs.
-
-For the template alone, approving the major is the whole step: the demo's
-target framework follows its SDK, and no upstream waits on it.
-
-### The Python layer
-
-`layers/python` is the template's Python app, kept for a Python app to
-move into place, and like the others it is linted but never built. Its
-`Containerfile` is a whole one, lifted from sabnzbd-oci-image's, which
-replaces the root one at step 0 and is written for the layout that
-leaves. Each of its images sits where a `FROM` uses it; the toolchain
-stage's DHI packages are pinned too, which the app preset's manager for
-the layer moves here, and the one an app copies from SABnzbd at its
-root. `just lint` runs `python-lint`: ruff format and ruff check, under
-every rule but the four `ruff.toml` lifts, each with its reason, and ty,
-under `ty.toml`, over the demo; then
-`go run ./layers/python/cmd/divbast-pins -C layers/python -check`, which
-reads PyPI. Then hadolint and `docker build --check` over the
-Containerfile. In CI, the lint job first verifies the layer's images,
-through `build.yml`'s `verify-containerfiles`. The Go gates reach the
-layer's probe and lock tool. Its pins move here by the app preset's
-rules for `layers/python`: its `pins.txt` and `requirements.in` by PyPI,
-its toolchain packages by DHI's repository, and each such pull request,
-and a new DHI Python's, runs
-`go run ./layers/python/cmd/divbast-pins -C layers/python`, which
-divbast/ci's Renovate allows, so the locks, and `ty.toml`'s
-`python-version`, are regenerated for those pins and that Python. The
-wheels a build backend is locked to are the image's own Python's,
-`cp3NN` from the Containerfile's DHI Python, or a stable-ABI wheel for
-it or an older one.
-
-- **The demo is the standard library alone.** `app/server.py` serves the
-  page on `/` and `ok` on `/healthz`, to GET or HEAD alone, whatever the
-  query, and an empty 404 to everything else, on 8080 on every address,
-  or every IPv4 one where the kernel has no IPv6. As PID 1 it handles
-  SIGTERM itself, finishes what it is answering, and exits 0
-- **`divbast-pins` locks the Python packages**, lifted from SABnzbd's and
-  generalised. `python/requirements.in` holds the app's own requirements,
-  or one `-r` line naming its upstream's `requirements.txt`: an https URL
-  at a full commit, written with the Containerfile's ARGs as `${NAME}`.
-  `python/pins.txt` pins what those leave unpinned or out, and the build
-  backends, each under a comment of its kind. It writes
-  `requirements.lock`, `build.lock`, `files.txt` and
-  `renovate-bounds.json`, sets `ty.toml`'s `python-version` to the
-  Containerfile's Python, and `-check` holds them all. The bounds are
-  a Renovate preset, which an app's `renovate.json` extends: for each pin,
-  every specifier upstream and the locks' packages ask of it, read as
-  `pip check` reads their `Requires-Dist` (no `extra`, CPython on Linux,
-  either architecture), with a rule only where one could refuse a newer
-  version, and a group for a pin that asks another for its own version.
-  A marker or specifier it cannot read is an error, since Renovate
-  refuses a whole config over one bad `allowedVersions`. A source build's
-  own requirements are in its sdist alone, so such a bound is a
-  hand-written rule. Nothing resolves dependencies: every package is
-  named, and the build's `pip check` fails on one that is not. Given
-  SABnzbd's inputs, it writes SABnzbd's locks, byte for byte but the
-  header; SABnzbd's own copy also writes unrar's checksum, a native tool's
-  pin being the app's to add. The demo needs no package, so its locks
-  hold their headers alone
-
-Once in place, these hold of it, and of SABnzbd:
-
-- **Every stage is a Docker Hardened Image, by digest**, its signature
-  verified first, and every apt package a stage installs is DHI's: the
-  toolchain stage deletes Debian's sources first
-- **No package's code runs with the network on.** Each file is fetched
-  by its sha256 with curl and checked, then pip builds and installs
-  offline: source releases with `--no-build-isolation
-  --check-build-dependencies`, from a build venv that never ships, into
-  `/app/venv`, which holds no pip, passes `pip check`, and is compiled for
-  `-OO` with bytecode that needs no timestamps
-- **One port, 8080, with health beside the page.** The app is PID 1 on
-  the runtime's Python. It cannot host a probe subcommand, so the probe,
-  `divbast-template`, is a static Go binary of its own, which the
-  `HEALTHCHECK` runs: `HealthPort` 0 and `HealthPath` `/healthz`
-- **What a Bazarr- or Calibre-shaped app adds** goes where the
-  Containerfile's comments say: a frontend stage on DHI's node image, as
-  Lidarr's; a stage for each native tool, as SABnzbd's unrar and 7zz,
-  with its `check-elf`; and the declared SBOM, named in the
-  `io.github.divbast.scan.sboms` label, which divbast/ci's scan reads
-
-### The Node layer
-
-`layers/node` is the template's Node app, kept for a Node app to move
-into place, and like the others it is linted but never built. Its
-`Containerfile` is a whole one, lifted from seerr-oci-image's and
-generalised, which replaces the root one at step 0 and is written for
-the layout that leaves. Each of its images sits where a `FROM` uses it.
-`just lint` runs `node-lint`: the layer's Go tests under the race
-detector, ShellCheck and shfmt over its check scripts, hadolint and
-`docker build --check` over the Containerfile, then
-`go run ./layers/node/cmd/divbast-pins -C layers/node -check`, which
-reads the npm registry. In CI, the lint job first verifies the layer's
-images, through `build.yml`'s `verify-containerfiles`. Its pins move here
-by the app preset's rules: DHI's Node runtime, its `-dev` image and the
-demo's `engines.node` in one "DHI Node" pull request, a Node major only
-once approved on the Dependency Dashboard; pnpm, from `packageManager`,
-by a pull request that runs
-`go run ./layers/node/cmd/divbast-pins -C layers/node`, which divbast/ci's
-Renovate allows, a pnpm major also once approved; and the native
-block's toolchain packages, commented as they are, with the Python
-layer's. The headers package is not one of them: the block reads its
-name and version from the `-dev` image's own Node.
-
-- **The demo is the standard library alone.** `app/server.js` serves the
-  page on `/` and `ok` on `/healthz`, to GET or HEAD alone, whatever the
-  query, and an empty 404 to everything else, on 8080 on every address,
-  Node's default. On SIGTERM it finishes what it is answering, and
-  exits 0. Its `package.json` names pnpm in `packageManager`, admits
-  Node 22 in `engines.node`, has no dependency, and lets no package
-  build; `pnpm-lock.yaml` is what pnpm writes for that
-- **`divbast-pins` pins pnpm and bounds Node**, lifted from Seerr's: it
-  reads `app/package.json`, or with `-package` another path or an https
-  URL that names the Containerfile's ARGs as `${NAME}`, asks the npm
-  registry for the `packageManager` release, and writes `PNPM_VERSION`
-  and its sha512 into the Containerfile; and from `engines.node` it
-  writes `renovate-bounds.json`, a Renovate preset holding DHI's Node
-  images to the even (LTS) majors the range admits, which an app that
-  moves the layer extends, and the template's own `renovate.json` does
-  not. `-check` holds both
-- **`test/packagejson` holds the Containerfile to `package.json`**, as
-  Seerr's `test/upstream` holds it to Seerr's: the toolchain's Node is
-  one `engines.node` admits, pnpm is the one `packageManager` names, the
-  packages allowed to build are exactly `builtByApp`, and no
-  `.pnpmfile.cjs`, `.npmrc` key or `pnpm-workspace.yaml` key it has not
-  read can make pnpm fetch, load or run code
-- **Three native blocks wait, commented, for an app with native
-  modules**: the toolchain's DHI packages, with the Node headers
-  package, `nodejs-<major>-dev`, read from the `-dev` image's own Node
-  and checked to be its release; a `native` stage that builds
-  each module with node-gyp against those headers (`--nodedir=/usr`),
-  offline, deletes its `prebuilds/` and what node-gyp leaves, and loads
-  it; and `check-runtime` with the runtime's loader in a chroot. Each
-  comment says how to enable it. `build/check-native.sh`,
-  `check-links.sh` and `check-runtime.sh` keep their fixture tests
-  either way, in `build/`, as "Code quality" below asks
-
-Once in place, these hold of it, and of Seerr:
-
-- **Every stage is a Docker Hardened Image, by digest**, its signature
-  verified first: the Node `-dev` toolchain and runtime, the same
-  release, which `build/containerfile_test.go` and a build-stage check of
-  `process.versions` in a chroot of the image's tree both hold, and Go
-  for PID 1
-- **pnpm is the release `package.json` names, checked by its sha512**,
-  never corepack's, and never another: the toolchain sets pnpm 10's and
-  pnpm 11's settings that refuse one, which
-  `build/containerfile_test.go` checks for the pinned major. `pnpm fetch`
-  takes each tarball by the lockfile's hash, then `pnpm install
-  --offline` links it with no network, both with `--ignore-scripts
-  --ignore-pnpmfile`, and `pnpm prune --prod` leaves a production tree
-- **The tree is checked before the image takes it**: every link in
-  `/app` resolves inside it (`check-links`), and its only native code is
-  what the build compiled (`check-native`), which for the demo is none;
-  `/app` is root's and never written
-- **PID 1 is `divbast-template serve`**, a static Go binary on the
-  standard library, lifted from Seerr's `divbast-seerr`. It refuses a
-  `PORT` other than 8080, and a `/config` that is missing, has nothing
-  mounted, or that it, or any of the entries the app writes there
-  (`written`), cannot write, each with one line saying what to do; it
-  makes and empties `/config/tmp`, which `TMPDIR` names, and runs
-  `/usr/bin/node /app/server.js` as its child, in `/app`. It turns a
-  SIGTERM or SIGINT into one SIGTERM to Node, exits 0 on a stop Node
-  ends on, kills Node 5 s after it with 137, passes on Node's own code
-  otherwise, and collects every process that ends in the container
-- **One port, 8080, with health beside the page.** `divbast-template
-  health` checks `/healthz` answers 200 and `/` exactly the page, and
-  that 8080 is listened on every address, from the kernel's socket
-  tables: `HealthPort` 0 and `HealthPath` `/healthz`. The app's state is
-  a volume at `/config`, uid 65532's, which the contract's `Mounts`
-  gives it
+- **`go run ./cmd/divbast-pins` writes the locks**, and
+  `go run ./cmd/divbast-pins -check` fails, with a diff, when any is stale.
+  `just lint` runs the check. It reads:
+  - `python/requirements.in`: one `-r` line naming upstream's
+    `requirements.txt` at `${CHANGEDETECTION_COMMIT}`;
+  - `python/pins.txt`: what upstream leaves unpinned, what a package needs
+    that upstream's list leaves out, and the build backends, each under a
+    comment saying which;
+  - the Containerfile's DHI Python, and its `CHANGEDETECTION_COMMIT`,
+    `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`.
+- **It writes** `python/requirements.lock`, `python/build.lock` (the
+  venv every source build shares), a `python/build-<package>.lock` for
+  each package pins.txt pins backends for the build of alone, under
+  `# builds <package> alone` (jq, litellm and Playwright, each of which
+  asks for a backend at a version no other build takes; that build's
+  venv takes build.lock, then its own lock over it),
+  `python/files.txt` (every file by sha256 and URL),
+  `python/renovate-bounds.json` (a Renovate preset `renovate.json`
+  extends), `ty.toml`'s `python-version` and `ruff.toml`'s
+  `target-version`, the Containerfile's `PLAYWRIGHT_DRIVER_VERSION` and
+  `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
+  pins for each build alone, at the versions that package's own
+  `pyproject.toml` pins with `==` in `[build-system]`: Playwright's from
+  its tag, jq's and litellm's from the source release the lock takes,
+  read from the archive, checked by its sha256, and never run. Renovate
+  proposes none of those pins itself; the package's own pull request moves
+  them, and the tool fails when a build venv misses what its
+  `[build-system]` asks for
+- **A package may be pinned once for each environment**: the runtime,
+  build.lock, and each package's build alone. A build.lock pin's comment
+  says `builds <packages> from source`, which Renovate's manager for those
+  lines reads, and a pin for one build alone says `builds <package>
+  alone`; the depType each manager gives a line keeps a rule for one
+  environment's pin off another's. A build.lock comment may name only
+  packages the lock builds from source, so a pin left behind by a build
+  that went fails the check
+- **A source release with Rust code and no Cargo.lock** fails the build.
+  tiktoken's carries none, nor does its tag, so it is the one package the
+  lock takes PyPI's compiled wheels of, one for each architecture, by
+  name in `internal/pins`' `CompiledWheelReason`; any other package with
+  no source release to build is refused, and so is any other compiled
+  wheel in requirements.lock
+- **A build venv takes pure wheels**, but for the build tools
+  `CompiledBuildToolReason` names, which only run while the image builds
+  and never reach it: maturin, ninja, librt and ast-serialize
+- **Which file each package installs from:** its pure wheel when that is
+  all the wheels it ships; otherwise its source release, built in the image
+  against DHI's libraries. A package that ships compiled wheels beside a
+  pure one, as aiohttp does, is built from source, so it keeps its C code
+- **Both architectures:** every requirements file is read for x86_64 and
+  aarch64, and the tool refuses one that asks for different packages on
+  each, since the image takes one lock
+- **Extras:** pip check reads no extra, so the tool fails a lock that
+  leaves out a package an extra asks for, such as `requests[socks]`'s
+  PySocks, following extras that ask for other extras
+- **What upstream installs beside its `requirements.txt`**, from its
+  `Dockerfile` at the same commit: Playwright and OpenCV. The tool moves
+  `PLAYWRIGHT_VERSION` into the Dockerfile's range when it is empty or
+  outside it, as below, and fails when pins.txt's
+  `opencv-python-headless` is outside its range. Playwright is built from
+  playwright-python's tag, so the tool also holds the lock's pyee and
+  greenlet to what playwright-python's `pyproject.toml` requires at
+  `PLAYWRIGHT_COMMIT`, moving pins.txt's pin when it must, as below. Its
+  driver is npm's `playwright-core` at the `driver_version`
+  playwright-python's `setup.py` names, which is not the Python package's
+  own version, checked by the sha512 the tool writes
+- **Playwright's tags and requirements bound Renovate too.** The image
+  builds Playwright from its tag, so no lock holds its metadata:
+  `renovate-bounds.json` also holds playwright-python's tags to the range
+  upstream's Dockerfile asks of `playwright` (`PlaywrightTags`, as a tag
+  pattern), and the lock's pyee and greenlet to what its
+  `pyproject.toml` requires at `PLAYWRIGHT_COMMIT` (`PlaywrightAsker`).
+  Renovate reads both from main's copy of the preset, so a tag outside
+  the range is never proposed. When a changedetection.io release moves
+  its range past `PLAYWRIGHT_VERSION`, that release's own pull request
+  moves Playwright: its post-upgrade run (`FollowUpstreamPlaywright`)
+  sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT` to the newest
+  playwright-python tag in the new range that is at least 3 days old,
+  by the tag's date, from GitHub's API (with `GITHUB_TOKEN` when set),
+  and the same run writes the driver, its sha512, Playwright's build
+  pins and the bounds from the new commit. With no tag in range old
+  enough, it fails, naming the newest and when it was tagged, so the
+  pull request stays red until one is, and goes green once Renovate
+  runs it again
+- **A new Playwright moves the pins it needs, in its own pull request.**
+  When the tag a playwright-python pull request moves to requires a pyee
+  or greenlet that pins.txt's runtime pin is not, its post-upgrade run
+  (`FollowPlaywrightRequirements`) moves that pin to the newest final
+  release on PyPI that meets Playwright, upstream and every other
+  package of the lock that asks for it, is not yanked, and was uploaded
+  at least 3 days ago, then writes the locks and the bounds again from
+  it, in the same run. With none old enough, it fails, naming the newest,
+  as above. main's bounds, which hold those pins to the old Playwright,
+  would otherwise keep Renovate from ever proposing the move
+- **Every source release's `[build-system]` bounds build.lock.** The
+  tool reads the `pyproject.toml` of each source release the lock takes,
+  from the archive, checked by its sha256 and never run, and
+  Playwright's, from its tag, and `renovate-bounds.json` holds each
+  build.lock pin to what they ask of it (`BuildAskers`), leaving out what
+  a build alone pins for itself. The build hooks the Containerfile turns
+  on count too (`HookRequires`): charset-normalizer's `CYTHON_SPEC`, from
+  its `_build_hook/backend.py`, the string for wheels that are not abi3,
+  and chardet's custom and mypyc hatch hooks' `dependencies`. A hook file
+  missing, or written in a form the tool does not read, fails the run,
+  naming it: the tool never reads such a hook as asking for nothing.
+  When a package's pull request moves it to a release that asks for a
+  backend build.lock's pin is not, its post-upgrade run
+  (`FollowBuildRequirements`) moves that pin to the newest final release
+  that meets every build and backend that asks for it, is not yanked, and
+  was uploaded at least 3 days ago, and writes build.lock again; with none
+  old enough, it fails, as above. A new hook the Containerfile turns on
+  goes into `buildHooks`, or no bound reads it: the build's
+  `--check-build-dependencies` alone then holds it
+- **Nothing resolves dependencies.** Every package is named in the locks,
+  and the build's `pip check` fails on one that is not
 
 ## Where the shared parts live
 
-- **divbast/ci.** `just setup` checks it out into `.ci/`, which git and
-  the build context both ignore, at the one commit every workflow calls it
-  at: a release's full SHA, with its tag as the comment. Its README is the
-  reference for all of it:
-  - the reusable workflows: `app-check.yml` (lint; the image built for
-    amd64 and arm64 once every image it builds from verifies; the acceptance
-    suite on each under Docker and rootless Podman; the scan),
-    `app-publish.yml` (the daily slot and the button only: push, index,
-    attest, verify, then tag and check as an anonymous client pulls it;
-    its `rehearse` input sends all of that to a registry inside the job),
-    `renovate.yml` and `stall.yml`. `build.yml`, `renovate.yml` and
-    `stall.yml` here call them, and keep their own triggers and the
-    `required` job;
-  - the recipes the justfile imports, `.ci/just/common.just` and
-    `.ci/just/app.just`. Recipes here call them from a recipe's body, never
-    as a dependency, so the justfile still parses before `.ci` exists;
-  - the Go tools, which `just ci-tools` builds into `.ci/bin/`, run from
-    this repository's root: `divbast-pin`, `divbast-verify-images`,
-    `divbast-scan`, `divbast-testcount`, `divbast-published-revision`,
-    `divbast-publish-decision`, `divbast-stall` and the rest;
-  - the acceptance `harness` and the `contract` suite, which `go.mod`
-    requires through `replace github.com/divbast/ci => ./.ci`;
-  - `go/golangci.yml`, the one golangci-lint configuration, and
-    `.github/actionlint.yaml`.
-
-  A change to ci reaches this repository only through the Renovate PR that
-  moves every pin of it at once. `just setup`, and the pin check
-  (`divbast-pin`) in each ci workflow that runs this repository's code,
-  refuse workflows that call ci at more than one commit
-- **divbast/frankenphp** builds and attests the PHP layer's binary,
-  `ghcr.io/divbast/frankenphp:baikal`, with its pins and the in-build
-  checks on them
-- **divbast/renovate-config** holds the presets `renovate.json` extends.
-  `renovate.json` adds nothing of its own: an app adds its upstream's
-  manager and rule there
-- **divbast/infra** holds the org's settings, this repository's rulesets
-  and its template flag, the `divbast-renovate` App, the `renovate`
-  environment and `OCI_IMAGE_TEMPLATE_AUTOMERGE`
+- **divbast/ci**, checked out by `just setup` into `.ci/` at the one commit
+  every workflow pins: the reusable workflows, the recipes the justfile
+  imports, the Go tools in `.ci/bin/`, the acceptance `harness` and the
+  `contract` suite, and `go/golangci.yml`. A change to ci reaches this
+  repository only through the Renovate pull request that moves every pin
+  of it at once
+- **divbast/renovate-config**, the presets `renovate.json` extends, beside
+  this repository's own managers
+- **divbast/infra**, the repository's settings, rulesets, `renovate`
+  environment, `CHANGEDETECTION_AUTOMERGE`, and the DHI login
 
 ## Key commands
 
-- `just setup` — fetch divbast/ci into `.ci/` at the commit the workflows
-  pin, then install the pinned toolchain, and PHPStan for the PHP layer. One command on a
-  fresh clone, and again whenever the pin moves; `just lint` fails, naming
-  it, when `.ci` is not at the pinned commit (`ci-fresh`)
-- `just build` — build the image locally. It does not verify the images it
-  builds from; `just ci-tools && .ci/bin/divbast-verify-images` does, with
-  cosign from `mise.toml`
-- `just acceptance` — `go test ./test/acceptance/...` against the image
-  `just build` wrote, under `ENGINE` (docker unless it says podman),
-  through `divbast-testcount`, which fails the run unless a test passed and
-  none failed or skipped. `just IMAGE=… acceptance` tests another image.
-  `ENGINE=docker IMAGE=localhost/oci-image-template:dev mise exec -- go test
-  -run TestServes ./test/acceptance/` runs one test
-- `just test` — build, then the acceptance suite
-- `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt, the Go
-  gates (the compiler, `go vet`, `go fix -diff`, `go mod tidy -diff`,
-  `golangci-lint fmt --diff` and `golangci-lint run`), `go-test`, `reuse
-  lint`, hadolint, `docker build --check`, PHPStan over the PHP layer,
-  `dotnet-lint`, hadolint and `docker build --check` over the .NET layer,
-  `python-lint` (ruff, ty and the locks check), hadolint and
-  `docker build --check` over the Python layer, and `node-lint` (Go
-  tests, ShellCheck, shfmt, hadolint, `docker build --check` and the pnpm
-  pin check) over the Node layer.
-  `go-test` runs every Go test under the race detector; the acceptance
-  suite skips there, since `IMAGE` is unset
-- `just archive`, `just scan` — write the image as an OCI archive, then run
-  `divbast-scan` over it and the published `:latest`. Needs network access
-  to ghcr.io
-- `just actions-pin`, `just actions-update` — move the workflows' action pins
-- `just ci` — every gate, locally. Run this before committing
+- `just setup`: divbast/ci into `.ci/`, then the toolchain from `mise.toml`
+- `just build`: the image, `localhost/changedetection:dev`. It does not
+  verify the images it builds from; `just ci-tools &&
+  .ci/bin/divbast-verify-images` does, with `DHI_USERNAME` and `DHI_TOKEN`
+  set
+- `just acceptance`, `just test`: the suite, under `ENGINE`, through
+  `divbast-testcount`
+- `just lint`: every lint gate, in both Go modules, with `modsync -check`
+  and `divbast-pins -check`. Needs Docker logged in to dhi.io, for
+  `docker build --check`, and the network, for PyPI, GitHub, npm and
+  crates.io
+- `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`: the
+  locks and the Playwright driver's pin, as above
+- `go run ./cmd/modsync`: gives the test module the root module's
+  version and go.sum lines of each module both require
+- `just archive`, `just scan`: the image as an OCI archive, then
+  `divbast-scan` over it and the published `:latest`
+- `just ci`: every gate, locally. Run this before committing
 
 ## Where the toolchain comes from
 
-- **`mise.toml` is where tool versions are written.** Go, golangci-lint,
-  hadolint, ShellCheck, shfmt, ruff, ty, actionlint, reuse, just, pinact,
-  trivy, grype, zizmor and cosign are all listed there. Every justfile recipe but `setup`, which
-  installs them, runs through `mise exec`, so a recipe resolves those
-  binaries and not a same-named one on PATH. The recipes that call GitHub,
-  pinact's and zizmor's, take a fine-grained token from `GITHUB_TOKEN` and
-  nothing else, as divbast/ci's README says; CI passes its own
-- **Go builds with the toolchain mise installs and nothing else.**
-  `GOTOOLCHAIN=local` keeps `go.mod`'s line from downloading another. And
-  `GOFLAGS=-mod=readonly`, because a PHP app made from the template keeps
-  Composer's `vendor/` at the module root, where Go would take it for a Go
-  vendor directory once `go.mod` has a `require`, and refuse to build;
-  readonly is the default outside vendor mode, and still refuses to edit
-  `go.mod`
-- **`just lint` needs a running Docker daemon**, for `docker build --check`,
-  logged in to dhi.io for the .NET, Python and Node layers' images, which
-  `--check` reads and `dotnet-lint` runs; and the network, for the Python
-  layer's locks check, which reads PyPI, and the Node layer's pnpm pin
-  check, which reads the npm registry. `--check` is a buildx flag with no
-  podman equivalent, so that gate does not honour `ENGINE` and does not
-  run without dockerd
-- **The .NET SDK is not in mise.** The demo is linted in the SDK image the
-  .NET layer's backend stage pins, which CI verifies first: one SDK pin,
-  and no second one in `mise.toml` to disagree with it. `dotnet-lint` runs
-  it under Docker whatever `ENGINE` says, since the dhi.io login is Docker's
-- **`just scan` needs `skopeo` on `PATH`.** It reads the published image with
-  [skopeo](https://github.com/containers/skopeo), which no `mise.toml` entry
-  provides, so `just ci` needs it too. CI runners already have it
-- **PHP is a deliberate exception.** `php` and
-  `composer` come from the host, not from mise: mise's only PHP backend
-  compiles PHP from source, which is minutes added to every CI run in order to
-  analyse a handful of files. PHPStan is therefore pinned by the PHP layer's
-  `composer.lock`, and its `phpstan.neon` sets `phpVersion` so the
-  *analysis target* is fixed no matter which PHP runs the analyser
-- **So the PHP layer carries `composer.json`, `composer.lock` and a
-  `vendor/`, and that deserves an explanation**, because a PHP image's whole
-  claim is that no PHP toolchain reaches it. None of it does. The Containerfile
-  copies named paths and never the build context, `vendor/` is gitignored, and
-  `.dockerignore` excludes it, and the whole of `layers/`, so that a `COPY`
-  written broadly at some later date cannot quietly change the answer. `composer.json` has no `require`
-  section, no `autoload` and no package name on purpose: Composer is asked to
-  install a linter here, not to make this a PHP project
-- Licensing for `composer.json`, `composer.lock` and `renovate.json` lives in
-  `.license` sidecars. JSON has no comment syntax, and an SPDX tag written as
-  a string value carries the closing quote into the expression, which `reuse`
-  rejects
+- **`mise.toml` is where tool versions are written**, and every justfile
+  recipe but `setup` runs through `mise exec`. The recipes that call
+  GitHub, pinact's and zizmor's, take a fine-grained token from
+  `GITHUB_TOKEN` and nothing else, as divbast/ci's README says; CI passes
+  its own
+- **Two Go modules.** The root module is the image's own Go code and the
+  pins tool, and requires nothing from divbast/ci. `test/` is a module of
+  its own, the acceptance suite, which imports ci's `harness` and
+  `contract` through `replace github.com/divbast/ci => ../.ci`.
+  Renovate's clone has no `.ci`, so Go cannot load the test module there:
+  Renovate reads the root module alone, and after each of its Go updates
+  runs `go run ./cmd/modsync`, which needs neither `.ci` nor the network.
+  `just lint` fails when the two are out of step
+- **Go builds with the toolchain mise installs and nothing else**:
+  `GOTOOLCHAIN=local`, and `GOFLAGS=-mod=readonly`
 
 ## Code quality
 
 - All linter gates are enforced as errors — fix them, don't suppress them. Any
   suppression, anywhere, needs an explicit, comment-level justification beside
   it to be accepted
-- **The scan blocks only what a change would add, and is advisory while
-  nothing is published.** `divbast-scan` scans the candidate and the
-  published `:latest` for the same arch from one Trivy database, and fails
-  only on a HIGH or CRITICAL finding, the same vulnerability in the same
-  package, that the published image lacks. No release can make an
-  advisory against something already shipped any worse, so blocking on one
-  only holds back whatever else the release fixes. Whether anything is
-  published is the registry's to say, never Trivy's: the scan reads
-  `:latest` as an anonymous client, and when ghcr.io refuses, asks GitHub
-  why, with the check job's token, which is what its `packages: read` is
-  for. Not published yet, or a package still private: every finding is
-  reported, on the summary page, as a warning annotation and on stderr,
-  and none blocks. Once the image is public, only new findings block. A
-  public image the registry refuses, a registry that cannot be reached, or
-  GitHub not answering fails the scan rather than waving it through. A
-  local `just scan` never asks GitHub, so a refusal there is advisory,
-  with a warning that only CI can tell what it means
-- REUSE-compliant SPDX headers on every file; licence is **BSD-2-Clause**.
-  The image's licences label names only that, because the image ships
-  nothing else of its own; an app that ships an upstream's files adds the
-  upstream's licence to the label, and leaves which file carries which
-  licence to REUSE and the files' SPDX headers
+- REUSE-compliant SPDX headers on every file; this repository's licence is
+  **BSD-2-Clause**. JSON and lock files carry theirs in `.license` sidecars
+- **The licences label is what the image ships, checked in the build.**
+  The Containerfile's `LICENSES` names every licence of what the image
+  adds to DHI's Python: this repository's, changedetection.io's, Go's,
+  each Python package's and the crates their dist-info SBOMs list, the
+  npm packages Playwright's driver bundles, every `License:` of each
+  added DHI package's copyright file, Node's LICENSE, read at one release
+  and held for its major (the entry is keyed `nodejs-<major>`, so only a
+  new major forces a new reading), and the poppler carrier's SBOM. The libcheck stage's
+  `build/check-licences.py` reads them from the tree and fails the build,
+  printing the expression to set, unless `LICENSES` is exactly them, in
+  order. `build/licences.json` holds what declares no SPDX expression,
+  each read from its licence files by hand: a Python package's, held to
+  the metadata it had when read; a Debian `License:` name; a copyright
+  file that is not machine-readable, held to its sha256; Node's
+  components. Its `other` list holds the terms of everything but the
+  Python packages and their crates: the npm packages, the DHI packages,
+  Node and the carrier, which the check holds to the tree
+- **`divbast-pins` writes the label**, in the same run as the locks, so
+  in every Renovate pull request that moves a Python package
+  (`Licences`): from the table's own terms, each package's metadata (the
+  wheel's METADATA, which PyPI serves beside it, a source release's
+  PKG-INFO, Playwright's `pyproject.toml` license), the crates' licences
+  and the `other` list, in the check's own normal form and order. The
+  crates are those maturin compiles into each wheel, as the SBOM it
+  writes lists them (`ShippedCrates`): read from the source release's
+  Cargo.lock and the extension's Cargo.toml, each crate's licence from its
+  Cargo.toml in the release or in its archive on crates.io, following
+  Cargo's resolver (features unified across the workspace, every target,
+  no dev-dependencies). So a crate's new licence, in any pull request that
+  moves a Python package, goes green by itself. A crate with no licence, a
+  release with no Cargo.lock, or a dependency the lock does not answer
+  once fails the run, naming it. The tool reads TOML with
+  `github.com/pelletier/go-toml/v2`, which the gomod rule moves. It
+  takes out a python entry whose package now declares a
+  License-Expression, which wins over the entry, and one for a package
+  the lock no longer holds. What only a
+  person can read stays a red build naming it: a package with no
+  License-Expression and no entry, one whose License line or classifiers
+  changed, and any new term among the npm packages, DHI packages, Node
+  or the carrier, which the check prints the `other` list for.
+  `build/licences_test.go` runs the check against fixtures, with the
+  host's `python3`, sees each way it can fail fail, and passes it on the
+  label and table `pins.Licences` writes for them
 - **The acceptance suite is Go, on divbast/ci's harness.** Every
-  container it starts runs under `harness.Contract("16m")`, the *exact*
-  confinement the contract claims, `--security-opt no-new-privileges` and
-  `--tmpfs /tmp:size=16m,noexec,nosuid,nodev` included, so a
-  check can never pass under looser settings than we ship. What CI proves
-  is what ships. `TestContract` runs ci's contract suite against the image;
-  `TestServes` and `TestStopsPromptly` are the template's own. Each serves through
-  the harness's `Serve` (or `StartServing`, for a container that must be
-  started apart from its first request), which publishes on the host's
-  loopback at ports the engine picks, so no two tests, or two suites on one
-  host, ask for the same one. The assertions (`StatusIs`, `Answers`,
-  `Refuses` and the rest) are the harness's too, shared with every divbast
-  image. An app gives each thing it serves a test, one topic per file
+  container it starts runs under `harness.Contract`, the exact confinement
+  the contract claims, so a check can never pass under looser settings
+  than the image ships with. Each test gets its own `--internal` network,
+  with the fakes (`test/acceptance/fakes`, Go, built through the
+  harness's probe build, from the image under test) answering as the
+  watched site, the Apprise receiver, a proxy, and upstream's example and
+  version-check hosts; the browser tests add `ghcr.io/divbast/chromium`
+  at the digest `testdata/images.Dockerfile` pins, which Renovate moves,
+  with its own seccomp profile and token. Waits end on what the API says
+  of a check (`check_count`, `checking_now`), never on time, and a test
+  stops the app only once it is idle (`idle()`). Requests go from inside
+  the container, through the image's Python, and the redactor hides the
+  API key, the feed token and the browser's token from every log
 - **Go is modern and idiomatic, and linted strictly**, under ci's
   `go/golangci.yml`. Bash is for what is short and will stay so: the
   justfile's recipes. A check that runs inside a Containerfile build stage
   is the exception, since a build stage has bash and no Go: it stays bash,
-  under ShellCheck `enable=all`, shfmt and `set -euo pipefail`, with a Go
-  test that runs it against fixtures and sees each way it can fail fail
+  under ShellCheck `enable=all`, shfmt and `set -euo pipefail`, or Python
+  run by the stage's own Python, as `check-imports.py` and
+  `check-licences.py` are, under ruff and ty; either way with a Go test
+  that runs it, or the build that runs it, against fixtures and sees each
+  way it can fail fail
 - A test suite that has never failed proves nothing. When adding a check, prove
   it can fail before trusting it

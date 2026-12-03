@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The Python packages changedetection.io installs, which go run
+# ./cmd/divbast-pins locks into requirements.lock, with each file's
+# sha256: upstream's own list, at the commit the Containerfile builds.
+# What upstream's Dockerfile installs beside it, Playwright and OpenCV, is
+# not in it: Playwright is built from playwright-python's tag, by the
+# Containerfile's PLAYWRIGHT_ ARGs, and OpenCV is pinned in pins.txt, each
+# within the range that Dockerfile asks, which divbast-pins checks.
+-r https://raw.githubusercontent.com/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/requirements.txt

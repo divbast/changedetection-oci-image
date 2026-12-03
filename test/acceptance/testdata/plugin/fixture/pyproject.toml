@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# A plugin the suite installs with the plugin recipe. It needs pluggy,
+# which the image already has, so the recipe must leave pluggy out.
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "divbast-fixture-plugin"
+version = "1.0"
+dependencies = ["pluggy"]
+
+[project.entry-points.changedetectionio]
+divbast_fixture = "divbast_fixture_plugin"

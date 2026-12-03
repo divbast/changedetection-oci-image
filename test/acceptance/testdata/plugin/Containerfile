@@ -1,0 +1,57 @@
+# check=skip=InvalidDefaultArgInFrom
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Adds changedetection.io plugins to the image, in a new image of your own.
+# Put this file in a folder with plugins.txt, which lists the packages to
+# install: each pinned with ==, or a wheel or source release in this
+# folder, and each with its --hash=sha256:. pip installs no package that
+# plugins.txt does not list with its hash, and no file whose hash
+# differs. The hashes cover the packages pip installs, and nothing a
+# source release's build fetches, as the end of this comment says. Then
+# build it, with PYTHON_DEV_IMAGE read from the image's label:
+#
+#   docker build -f Containerfile \
+#     --build-arg PYTHON_DEV_IMAGE="$(docker image inspect --format \
+#       '{{ index .Config.Labels "io.github.divbast.plugins.python-dev" }}' \
+#       ghcr.io/divbast/changedetection:latest)" \
+#     -t changedetection-with-plugins .
+#
+# PYTHON_DEV_IMAGE is Docker Hardened Images' Python -dev image, of the
+# same release as the image's own Python: pull the image first, and log in
+# to dhi.io to pull this one. pip runs there, against a copy of the
+# image's own packages: a package the image already has is left as it is,
+# and only what the image lacks is installed. A plugin that needs another
+# version of a package the image has stops the build, because Python would
+# load the image's version, not the plugin's. The plugins go to
+# /opt/plugins, which the image's Python reads after its own packages.
+#
+# A wheel installs as it is. A source release is built here, and that
+# takes more than its own hash covers: pip first fetches the release's
+# build tools, such as setuptools, from PyPI, without checking any hash,
+# and then runs the release's build code, during the build, with the
+# network on.
+ARG CHANGEDETECTION_IMAGE=ghcr.io/divbast/changedetection:latest
+ARG PYTHON_DEV_IMAGE
+
+FROM ${CHANGEDETECTION_IMAGE} AS app
+
+FROM ${PYTHON_DEV_IMAGE} AS plugins
+COPY --from=app /app/venv /app/venv
+COPY . /plugins
+WORKDIR /plugins
+RUN ["python3", "-m", "pip", "--python", "/app/venv/bin/python", "install", "--no-cache-dir", "--require-hashes", "--prefix", "/opt/plugins", "-r", "plugins.txt"]
+RUN --mount=type=bind,from=app,source=/app/venv,target=/image-venv python3 - <<'CHECK'
+import glob, importlib.metadata, re, sys
+def names(pattern):
+    return {re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower()
+            for path in glob.glob(pattern) for d in importlib.metadata.distributions(path=[path])}
+both = sorted(names("/image-venv/lib/python3*/site-packages") & names("/opt/plugins/lib/python3*/site-packages"))
+if both:
+    sys.exit("ERROR: the plugins need other versions of packages the image already has, "
+             "which Python would not load: " + ", ".join(both)
+             + ". Choose plugin versions that work with the image's own packages.")
+CHECK
+
+FROM ${CHANGEDETECTION_IMAGE}
+COPY --from=plugins /opt/plugins/lib/python3*/site-packages/ /opt/plugins/

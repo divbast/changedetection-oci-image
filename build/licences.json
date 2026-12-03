@@ -1,0 +1,572 @@
+{
+  "own": {
+    "this repository": "BSD-2-Clause",
+    "changedetection.io": "Apache-2.0",
+    "Go's standard library, built into divbast-changedetection": "BSD-3-Clause"
+  },
+  "python": {
+    "flask-login": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "flask-restful": {
+      "metadata": "License: BSD; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "pysocks": {
+      "metadata": "License: BSD; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "aenum": {
+      "metadata": "License: BSD License; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "aiohappyeyeballs": {
+      "metadata": "License: PSF-2.0; Classifiers: OSI Approved :: Python Software Foundation License",
+      "spdx": "PSF-2.0"
+    },
+    "aiosignal": {
+      "metadata": "License: Apache 2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "aniso8601": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "appdirs": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "apprise": {
+      "metadata": "License: BSD-2-Clause; Classifiers: ",
+      "spdx": "BSD-2-Clause"
+    },
+    "arrow": {
+      "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "authlib": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "babel": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "beautifulsoup4": {
+      "metadata": "License: MIT License; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "blinker": {
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "boto3": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "botocore": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "brotli": {
+      "metadata": "License: MIT; Classifiers: ",
+      "spdx": "MIT"
+    },
+    "certifi": {
+      "metadata": "License: MPL-2.0; Classifiers: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
+      "spdx": "MPL-2.0"
+    },
+    "charset-normalizer": {
+      "metadata": "License: MIT; Classifiers: ",
+      "spdx": "MIT"
+    },
+    "diff-match-patch": {
+      "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "et-xmlfile": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT AND PSF-2.0"
+    },
+    "extruct": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "feedgen": {
+      "metadata": "License: FreeBSD and LGPLv3+; Classifiers: OSI Approved :: BSD License, OSI Approved :: GNU Lesser General Public License v3 or later (LGPLv3+)",
+      "spdx": "BSD-2-Clause OR LGPL-3.0-or-later"
+    },
+    "feedparser": {
+      "metadata": "License: BSD-2-Clause; Classifiers: ",
+      "spdx": "BSD-2-Clause"
+    },
+    "flask-babel": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "flask-compress": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "flask-paginate": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "flask-wtf": {
+      "metadata": "License: Copyright 2010 WTForms; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "frozenlist": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "gevent": {
+      "metadata": "License: MIT; Classifiers: ",
+      "spdx": "MIT"
+    },
+    "h11": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "html5lib": {
+      "metadata": "License: MIT License; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "huggingface-hub": {
+      "metadata": "License: Apache-2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "hyperframe": {
+      "metadata": "License: The MIT License (MIT); Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "isodate": {
+      "metadata": "License: Copyright (c) 2021, Hugo van Kemenade and contributors; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "itsdangerous": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "jinja2": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "jmespath": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "joserfc": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "jq": {
+      "metadata": "License: BSD-2-Clause; Classifiers: ",
+      "spdx": "BSD-2-Clause"
+    },
+    "jsonschema-path": {
+      "metadata": "License: Apache-2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "jstyleson": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "linkify-it-py": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "loguru": {
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "lxml": {
+      "metadata": "License: BSD-3-Clause; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "lxml-html-clean": {
+      "metadata": "License: BSD-3-Clause; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "mcp-types": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "mf2py": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "oauthlib": {
+      "metadata": "License: BSD-3-Clause; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "openapi-core": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "openapi-schema-validator": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "opencv-python-headless": {
+      "metadata": "License: Apache 2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "openpyxl": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "ordered-set": {
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "outcome": {
+      "metadata": "License: MIT OR Apache-2.0; Classifiers: OSI Approved :: Apache Software License, OSI Approved :: MIT License",
+      "spdx": "MIT OR Apache-2.0"
+    },
+    "panzi-json-logic": {
+      "metadata": "License: UNKNOWN; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pathable": {
+      "metadata": "License: Apache-2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "pluggy": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "propcache": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "psutil": {
+      "metadata": "License: BSD-3-Clause; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "puremagic": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pyee": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pyppeteer-ng": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pyppeteerstealth": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pyrdfa3": {
+      "metadata": "License: ; Classifiers: OSI Approved :: W3C License",
+      "spdx": "W3C"
+    },
+    "pytest-flask": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pytest-mock": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "python-dateutil": {
+      "metadata": "License: Dual License; Classifiers: OSI Approved :: Apache Software License, OSI Approved :: BSD License",
+      "spdx": "Apache-2.0 AND BSD-3-Clause"
+    },
+    "python-dotenv": {
+      "metadata": "License: BSD-3-Clause; Classifiers: ",
+      "spdx": "BSD-3-Clause"
+    },
+    "pytz": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "pyyaml": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "rank-bm25": {
+      "metadata": "License: Apache2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "rdflib": {
+      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "requests": {
+      "metadata": "License: Apache-2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "requests-file": {
+      "metadata": "License: Apache 2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "requests-oauthlib": {
+      "metadata": "License: ISC; Classifiers: OSI Approved :: BSD License",
+      "spdx": "ISC"
+    },
+    "rfc3339-validator": {
+      "metadata": "License: MIT license; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "s3transfer": {
+      "metadata": "License: Apache License 2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "segno": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "selenium": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "simple-websocket": {
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "six": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "sniffio": {
+      "metadata": "License: MIT OR Apache-2.0; Classifiers: OSI Approved :: Apache Software License, OSI Approved :: MIT License",
+      "spdx": "MIT OR Apache-2.0"
+    },
+    "sortedcontainers": {
+      "metadata": "License: Apache 2.0; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "tiktoken": {
+      "metadata": "License: MIT License; Classifiers: ",
+      "spdx": "MIT"
+    },
+    "timeago": {
+      "metadata": "License: MIT; Classifiers: ",
+      "spdx": "MIT"
+    },
+    "tokenizers": {
+      "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
+      "spdx": "Apache-2.0"
+    },
+    "tqdm": {
+      "metadata": "License: MPL-2.0 AND MIT; Classifiers: ",
+      "spdx": "MPL-2.0 AND MIT"
+    },
+    "trio-websocket": {
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "typing-inspect": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "tzdata": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "validators": {
+      "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
+      "spdx": "MIT"
+    },
+    "webencodings": {
+      "metadata": "License: ; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "websocket-client": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    },
+    "websockets": {
+      "metadata": "License: BSD; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "wtforms": {
+      "metadata": "License: Copyright 2008 WTForms; Classifiers: OSI Approved :: BSD License",
+      "spdx": "BSD-3-Clause"
+    },
+    "yarl": {
+      "metadata": "License: Apache-2.0; Classifiers: ",
+      "spdx": "Apache-2.0"
+    }
+  },
+  "npm": {
+    "agent-base": "MIT",
+    "balanced-match": "MIT",
+    "brace-expansion": "MIT",
+    "buffer-crc32": "MIT",
+    "codemirror": "MIT",
+    "colors": "MIT",
+    "commander": "MIT",
+    "concat-map": "MIT",
+    "debug": "MIT",
+    "define-lazy-prop": "MIT",
+    "diff": "BSD-3-Clause",
+    "dotenv": "BSD-2-Clause",
+    "end-of-stream": "MIT",
+    "get-stream": "MIT",
+    "graceful-fs": "ISC",
+    "https-proxy-agent": "MIT",
+    "ip-address": "MIT",
+    "is-docker": "MIT",
+    "is-wsl": "MIT",
+    "jpeg-js": "BSD-3-Clause",
+    "jsbn": "MIT",
+    "mime": "MIT",
+    "minimatch": "ISC",
+    "ms": "MIT",
+    "once": "ISC",
+    "open": "MIT",
+    "pend": "MIT",
+    "pngjs": "MIT",
+    "progress": "MIT",
+    "proxy-from-env": "MIT",
+    "pump": "MIT",
+    "retry": "MIT",
+    "signal-exit": "ISC",
+    "smart-buffer": "MIT",
+    "socks": "MIT",
+    "socks-proxy-agent": "MIT",
+    "sprintf-js": "BSD-3-Clause",
+    "wrappy": "ISC",
+    "ws": "MIT",
+    "yaml": "ISC",
+    "yauzl": "MIT",
+    "yazl": "MIT"
+  },
+  "debian": {
+    "Apache-2.0": "Apache-2.0",
+    "BSD-2-clause": "BSD-2-Clause",
+    "BSD-3-clause": "BSD-3-Clause",
+    "BSD-BY-LC-NE": "LicenseRef-BSD-BY-LC-NE",
+    "BSD-like-with-advertising-clause": "LicenseRef-BSD-like-with-advertising-clause",
+    "CC-BY-3.0": "CC-BY-3.0",
+    "Expat": "MIT",
+    "expat": "MIT",
+    "g10-permissive": "LicenseRef-g10-permissive",
+    "GPL-2+": "GPL-2.0-or-later",
+    "GPL-2+ or BSD-like-with-advertising-clause": "GPL-2.0-or-later OR LicenseRef-BSD-like-with-advertising-clause",
+    "GPL-2.0+": "GPL-2.0-or-later",
+    "GPL-3+": "GPL-3.0-or-later",
+    "ICU-1.8.1+": "ICU",
+    "ISC": "ISC",
+    "LGPL-2.1+": "LGPL-2.1-or-later",
+    "LGPL-2.1+ or BSD-3-clause": "LGPL-2.1-or-later OR BSD-3-Clause",
+    "libpng": "Libpng",
+    "libpng OR Apache-2.0 OR BSD-3-clause": "Libpng OR Apache-2.0 OR BSD-3-Clause",
+    "MIT": "MIT",
+    "MIT-1": "MIT",
+    "NTP": "NTP",
+    "Zlib": "Zlib",
+    "zlib": "Zlib"
+  },
+  "copyright": {
+    "libgcrypt20": {
+      "sha256": "4feae258cab1ad4743fb569a77e0b2a5b7a0199520bdbc0a613916291b9aa8a8",
+      "spdx": "LGPL-2.1-or-later AND GPL-2.0-or-later AND BSD-3-Clause AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause OR GPL-1.0-or-later) AND X11 AND FSFULLR AND LicenseRef-Public-Domain AND LicenseRef-OCB-1"
+    },
+    "libxslt1.1": {
+      "sha256": "4b82c8dd6e55001a5921bea1d6db20be5c51e5976d892e870324026c23f37b6f",
+      "spdx": "MIT"
+    }
+  },
+  "node": {
+    "nodejs-24": {
+      "source": "https://github.com/nodejs/node/blob/v24.22.3/LICENSE",
+      "components": {
+        "Node.js": "MIT",
+        "Acorn": "MIT",
+        "c-ares": "MIT",
+        "merve": "MIT",
+        "ittapi": "BSD-3-Clause",
+        "amaro": "MIT",
+        "swc": "Apache-2.0",
+        "ICU": "Unicode-3.0 AND ICU AND BSD-3-Clause AND BSD-2-Clause AND NAIST-2003 AND MIT AND LicenseRef-Public-Domain AND (GPL-2.0-or-later WITH Autoconf-exception-2.0) AND (GPL-3.0-or-later WITH Autoconf-exception-3.0)",
+        "libuv": "MIT AND BSD-2-Clause AND ISC",
+        "LIEF": "Apache-2.0",
+        "llhttp": "MIT",
+        "corepack": "MIT",
+        "undici": "MIT",
+        "postject": "MIT AND Apache-2.0",
+        "OpenSSL": "Apache-2.0",
+        "Punycode.js": "MIT",
+        "V8": "BSD-3-Clause AND Apache-2.0",
+        "SipHash": "CC0-1.0",
+        "zlib": "Zlib",
+        "simdjson": "Apache-2.0",
+        "simdutf": "MIT",
+        "ada": "MIT",
+        "minimatch": "BlueOak-1.0.0",
+        "npm": "Artistic-2.0",
+        "GYP": "BSD-3-Clause",
+        "inspector_protocol": "BSD-3-Clause",
+        "jinja2": "BSD-3-Clause",
+        "markupsafe": "BSD-3-Clause",
+        "cpplint.py": "BSD-3-Clause",
+        "gypi_to_gn.py": "BSD-3-Clause",
+        "gtest": "BSD-3-Clause",
+        "nghttp2": "MIT",
+        "large_pages": "MIT",
+        "caja": "Apache-2.0",
+        "brotli": "MIT",
+        "zstd": "BSD-3-Clause",
+        "HdrHistogram": "BSD-2-Clause OR CC0-1.0",
+        "node-heapdump": "ISC",
+        "rimraf": "ISC",
+        "uvwasi": "MIT",
+        "ngtcp2": "MIT",
+        "nghttp3": "MIT",
+        "node-fs-extra": "MIT",
+        "on-exit-leak-free": "MIT",
+        "sonic-boom": "MIT"
+      }
+    }
+  },
+  "sbom": {
+    "BSD-variant": "bzip2-1.0.6",
+    "libpng": "Libpng"
+  },
+  "other": [
+    "Apache-2.0",
+    "Artistic-2.0",
+    "BlueOak-1.0.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "bzip2-1.0.6",
+    "CC-BY-3.0",
+    "CC0-1.0",
+    "FSFULLR",
+    "FTL",
+    "GPL-2.0-or-later",
+    "GPL-3.0-or-later",
+    "HPND-sell-variant",
+    "ICU",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "Libpng",
+    "LicenseRef-BSD-BY-LC-NE",
+    "LicenseRef-BSD-like-with-advertising-clause",
+    "LicenseRef-g10-permissive",
+    "LicenseRef-OCB-1",
+    "LicenseRef-Public-Domain",
+    "MIT",
+    "NAIST-2003",
+    "NTP",
+    "Unicode-3.0",
+    "X11",
+    "Zlib",
+    "(Apache-2.0 OR BSD-3-Clause OR Libpng)",
+    "(BSD-2-Clause OR CC0-1.0)",
+    "(BSD-3-Clause OR GPL-1.0-or-later)",
+    "(BSD-3-Clause OR GPL-2.0-only)",
+    "(BSD-3-Clause OR LGPL-2.1-or-later)",
+    "(GPL-2.0-only OR GPL-3.0-only)",
+    "(GPL-2.0-or-later OR LicenseRef-BSD-like-with-advertising-clause)",
+    "(GPL-2.0-or-later WITH Autoconf-exception-2.0)",
+    "(GPL-3.0-or-later WITH Autoconf-exception-3.0)"
+  ]
+}

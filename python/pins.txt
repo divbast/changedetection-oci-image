@@ -1,0 +1,602 @@
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+aenum==2.2.6
+
+# needed by aiohttp 3.14.5, which requires it, though upstream's list leaves it out
+aiohappyeyeballs==2.7.1
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+aiohttp==3.14.5
+
+# needed by aiohttp 3.14.5, which requires it, though upstream's list leaves it out
+aiosignal==1.4.0
+
+# needed by flask-restful 0.3.10, which requires it, though upstream's list leaves it out
+aniso8601==10.0.1
+
+# needed by pydantic 2.14.4, which requires it, though upstream's list leaves it out
+annotated-types==0.8.0
+
+# needed by httpx 0.29.0, httpx2 2.16.2, litellm 1.111.1, openai 3.60.0, which require it, though upstream's list leaves it out
+anyio==4.16.0
+
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+appdirs==1.4.4
+
+# upstream leaves it unpinned: arrow
+arrow==1.4.0
+
+# needed by aiohttp 3.14.5, jsonschema 4.26.0, outcome 1.3.0.post0, price-parser 0.5.1, referencing 0.37.0, trio 0.35.0, which require it, though upstream's list leaves it out
+attrs==26.1.0
+
+# upstream leaves it unpinned: authlib>=1.9.5,<2.0
+authlib==1.9.10
+
+# upstream leaves it unpinned: beautifulsoup4<=4.15.0,>=4.15.0
+beautifulsoup4==4.15.0
+
+# needed by python-socketio 5.18.1, which requires it, though upstream's list leaves it out
+bidict==0.24.1
+
+# upstream leaves it unpinned: blinker
+blinker==1.9.0
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+boto3==1.44.13
+
+# needed by boto3 1.44.13, s3transfer 0.19.3, which require it, though upstream's list leaves it out
+botocore==1.44.13
+
+# upstream leaves it unpinned: brotli>=1.2.1,<2
+brotli==1.2.1
+
+# needed by apprise 2.2.0, httpcore 1.0.9, httpx 0.29.0, litellm 1.111.1, pyppeteer-ng 2.0.0rc16, requests 2.34.2, selenium 4.52.0, which require it, though upstream's list leaves it out
+certifi==2026.11.20
+
+# needed by cryptography 50.0.2, which requires it, though upstream's list leaves it out
+cffi==2.1.1
+
+# upstream leaves it unpinned: chardet>=7.7.0
+chardet==7.7.0
+
+# needed by requests 2.34.2, which requires it, though upstream's list leaves it out
+charset-normalizer==3.5.3
+
+# needed by apprise 2.2.0, flask 3.1.3, flask-socketio 5.7.2, huggingface-hub 2.5.0, litellm 1.111.1, which require it, though upstream's list leaves it out
+click==8.5.1
+
+# upstream leaves it unpinned: diff_match_patch
+diff-match-patch==20241021
+
+# needed by openpyxl 3.1.5, which requires it, though upstream's list leaves it out
+et-xmlfile==2.0.0
+
+# needed by pytest-xdist 3.8.0, which requires it, though upstream's list leaves it out
+execnet==2.1.2
+
+# upstream leaves it unpinned: extruct
+extruct==0.18.0
+
+# upstream leaves it unpinned: feedgen~=1.0
+feedgen==1.0.0
+
+# upstream leaves it unpinned: feedparser~=6.0
+feedparser==6.0.14
+
+# needed by feedparser 6.0.14, which requires it, though upstream's list leaves it out
+feedparser-sgmllib==2.1.0
+
+# needed by huggingface-hub 2.5.0, litellm 1.111.1, which require it, though upstream's list leaves it out
+filelock==4.3.2
+
+# upstream leaves it unpinned: flask>=3.1,<4
+flask==3.1.3
+
+# upstream leaves it unpinned: Flask-Babel>=4.0.0,<4.1.0
+flask-babel==4.0.0
+
+# upstream leaves it unpinned: flask-compress
+flask-compress==1.26
+
+# upstream leaves it unpinned: flask_cors
+flask-cors==6.0.5
+
+# upstream leaves it unpinned: flask-login>=0.6.3
+flask-login==0.6.3
+
+# upstream leaves it unpinned: flask-paginate
+flask-paginate==2026.10.22
+
+# upstream leaves it unpinned: flask_restful
+flask-restful==0.3.10
+
+# upstream leaves it unpinned: flask-socketio>=5.7.2,<6
+flask-socketio==5.7.2
+
+# upstream leaves it unpinned: flask_wtf~=1.3
+flask-wtf==1.3.0
+
+# needed by w3lib 2.6.0, which requires it, though upstream's list leaves it out
+frostwork==0.2.2
+
+# needed by aiohttp 3.14.5, aiosignal 1.4.0, which require it, though upstream's list leaves it out
+frozenlist==1.8.0
+
+# needed by huggingface-hub 2.5.0, which requires it, though upstream's list leaves it out
+fsspec==2026.9.0
+
+# upstream leaves it unpinned: gevent
+gevent==26.9.0
+
+# upstream leaves it unpinned: greenlet>=3.5.6
+greenlet==3.5.6
+
+# needed by httpcore 1.0.9, httpcore2 2.16.2, wsproto 1.3.2, which require it, though upstream's list leaves it out
+h11==0.16.0
+
+# needed by httpx 0.29.0, which requires it, though upstream's list leaves it out
+h2==4.4.1
+
+# needed by huggingface-hub 2.5.0, which requires it, though upstream's list leaves it out
+hf-xet==1.8.0
+
+# needed by h2 4.4.1, which requires it, though upstream's list leaves it out
+hpack==4.2.0
+
+# needed by extruct 0.18.0, which requires it, though upstream's list leaves it out
+html-text==0.7.1
+
+# needed by mf2py 2.0.2, pyrdfa3 3.6.5, which require it, though upstream's list leaves it out
+html5lib==1.1
+
+# needed by httpx 0.29.0, which requires it, though upstream's list leaves it out
+httpcore==1.0.9
+
+# needed by httpx2 2.16.2, which requires it, though upstream's list leaves it out
+httpcore2==2.16.2
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+httpx==0.29.0
+
+# needed by huggingface-hub 2.5.0, openai 3.60.0, which require it, though upstream's list leaves it out
+httpx2==2.16.2
+
+# needed by litellm 1.111.1, tokenizers 0.23.3, which require it, though upstream's list leaves it out
+huggingface-hub==2.5.0
+
+# needed by h2 4.4.1, which requires it, though upstream's list leaves it out
+hyperframe==6.1.0
+
+# needed by anyio 4.16.0, httpx 0.29.0, httpx2 2.16.2, requests 2.34.2, trio 0.35.0, yarl 1.25.1, which require it, though upstream's list leaves it out
+idna==3.20
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+importlib-metadata==8.9.0
+
+# needed by pytest 9.2.0, which requires it, though upstream's list leaves it out
+iniconfig==2.3.1
+
+# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7
+inscriptis==2.7.6
+
+# needed by openapi-core 0.23.1, which requires it, though upstream's list leaves it out
+isodate==0.7.2
+
+# needed by flask 3.1.3, flask-wtf 1.3.0, which require it, though upstream's list leaves it out
+itsdangerous==2.2.0
+
+# upstream leaves it unpinned: jinja2~=3.1
+jinja2==3.1.6
+
+# needed by openai 3.60.0, which requires it, though upstream's list leaves it out
+jiter==0.19.0
+
+# needed by boto3 1.44.13, botocore 1.44.13, which require it, though upstream's list leaves it out
+jmespath==1.1.0
+
+# needed by authlib 1.9.10, which requires it, though upstream's list leaves it out
+joserfc==1.8.0
+
+# upstream leaves it unpinned: jq~=1.3
+jq==1.13.0
+
+# upstream leaves it unpinned: jsonpath-ng~=1.16.0
+jsonpath-ng==1.16.0
+
+# upstream leaves it unpinned: jsonschema>=4.26.0,<5.0.0
+jsonschema==4.26.0
+
+# needed by openapi-core 0.23.1, openapi-spec-validator 0.8.5, which require it, though upstream's list leaves it out
+jsonschema-path==0.4.6
+
+# needed by jsonschema 4.26.0, openapi-schema-validator 0.8.1, which require it, though upstream's list leaves it out
+jsonschema-specifications==2025.9.1
+
+# needed by extruct 0.18.0, which requires it, though upstream's list leaves it out
+jstyleson==0.0.2
+
+# needed by openapi-spec-validator 0.8.5, which requires it, though upstream's list leaves it out
+lazy-object-proxy==1.13.0
+
+# upstream leaves it unpinned: linkify-it-py
+linkify-it-py==2.2.0
+
+# upstream leaves it unpinned: litellm>=1.106.2
+litellm==1.111.1
+
+# upstream leaves it unpinned: loguru
+loguru==0.8.0
+
+# upstream leaves it unpinned: lxml!=5.2.0,!=5.2.1,>=6.1.3,<7
+lxml==6.1.3
+
+# needed by extruct 0.18.0, html-text 0.7.1, which require it, though upstream's list leaves it out
+lxml-html-clean==0.4.7
+
+# needed by apprise 2.2.0, which requires it, though upstream's list leaves it out
+markdown==3.11.4
+
+# needed by flask 3.1.3, jinja2 3.1.6, werkzeug 3.1.9, wtforms 3.3.2, which require it, though upstream's list leaves it out
+markupsafe==3.0.4
+
+# upstream leaves it unpinned: mcp-types>=2.3.0,<3.0
+mcp-types==2.3.0
+
+# needed by extruct 0.18.0, which requires it, though upstream's list leaves it out
+mf2py==2.0.2
+
+# needed by openapi-core 0.23.1, which requires it, though upstream's list leaves it out
+more-itertools==11.2.1
+
+# needed by aiohttp 3.14.5, yarl 1.25.1, which require it, though upstream's list leaves it out
+multidict==7.2.1
+
+# needed by typing-inspect 0.5.0, which requires it, though upstream's list leaves it out
+mypy-extensions==1.2.0
+
+# needed by opencv-python-headless 5.1.0.95, rank-bm25 0.2.2, which require it, though upstream's list leaves it out
+numpy==2.5.5
+
+# needed by requests-oauthlib 2.0.0, which requires it, though upstream's list leaves it out
+oauthlib==4.0.1
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+openai==3.60.0
+
+# upstream leaves it unpinned: openapi-core[flask]~=0.23
+openapi-core==0.23.1
+
+# needed by openapi-core 0.23.1, openapi-spec-validator 0.8.5, which require it, though upstream's list leaves it out
+openapi-schema-validator==0.8.1
+
+# needed by openapi-core 0.23.1, which requires it, though upstream's list leaves it out
+openapi-spec-validator==0.8.5
+
+# needed by the screenshot comparison: upstream's Dockerfile installs it beside its requirements, which leave it out
+opencv-python-headless==5.1.0.95
+
+# upstream leaves it unpinned: openpyxl
+openpyxl==3.1.5
+
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+ordered-set==4.1.0
+
+# upstream leaves it unpinned: orjson~=3.13
+orjson==3.13.0
+
+# needed by trio 0.35.0, trio-websocket 0.12.2, which require it, though upstream's list leaves it out
+outcome==1.3.0.post0
+
+# needed by huggingface-hub 2.5.0, litellm 1.111.1, pytest 9.2.0, which require it, though upstream's list leaves it out
+packaging==26.4
+
+# upstream leaves it unpinned: paho-mqtt!=2.0.*
+paho-mqtt==2.2.0
+
+# upstream leaves it unpinned: panzi-json-logic
+panzi-json-logic==1.0.1
+
+# needed by jsonschema-path 0.4.6, which requires it, though upstream's list leaves it out
+pathable==0.5.0
+
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+pillow==13.0.0
+
+# upstream leaves it unpinned: pluggy~=1.7
+pluggy==1.7.0
+
+# upstream leaves it unpinned: price-parser
+price-parser==0.5.1
+
+# needed by aiohttp 3.14.5, yarl 1.25.1, which require it, though upstream's list leaves it out
+propcache==0.5.4
+
+# upstream leaves it unpinned: puremagic<2.0
+puremagic==1.30
+
+# needed by cffi 2.1.1, which requires it, though upstream's list leaves it out
+pycparser==3.12
+
+# upstream leaves it unpinned: pydantic>=2.14.3,<3.0
+pydantic==2.14.4
+
+# needed by pydantic 2.14.4, which requires it, though upstream's list leaves it out
+pydantic-core==2.50.5
+
+# needed by litellm 1.111.1, openapi-schema-validator 0.8.1, openapi-spec-validator 0.8.5, which require it, though upstream's list leaves it out
+pydantic-settings==2.16.3
+
+# needed by playwright 1.56.0, pyppeteer-ng 2.0.0rc16, which require it, though upstream's list leaves it out
+pyee==13.0.1
+
+# needed by pytest 9.2.0, which requires it, though upstream's list leaves it out
+pygments==2.21.0
+
+# needed by rdflib 7.6.0, which requires it, though upstream's list leaves it out
+pyparsing==3.3.3
+
+# upstream leaves it unpinned: pyppeteerstealth>=0.0.5
+pyppeteerstealth==0.0.5
+
+# needed by extruct 0.18.0, which requires it, though upstream's list leaves it out
+pyrdfa3==3.6.5
+
+# needed by requests 2.34.2, urllib3 2.8.0, which require it, though upstream's list leaves it out
+pysocks==1.7.1
+
+# upstream leaves it unpinned: pytest~=9.2
+pytest==9.2.0
+
+# upstream leaves it unpinned: pytest-flask~=1.3
+pytest-flask==1.3.0
+
+# upstream leaves it unpinned: pytest-mock~=3.17
+pytest-mock==3.17.0
+
+# upstream leaves it unpinned: pytest-xdist
+pytest-xdist==3.8.0
+
+# needed by arrow 1.4.0, botocore 1.44.13, feedgen 1.0.0, which require it, though upstream's list leaves it out
+python-dateutil==2.9.0.post0
+
+# needed by litellm 1.111.1, pydantic-settings 2.16.3, which require it, though upstream's list leaves it out
+python-dotenv==1.2.4
+
+# upstream leaves it unpinned: python-engineio>=4.15.1,<5
+python-engineio==4.15.1
+
+# upstream leaves it unpinned: python-socketio>=5.18.1,<6
+python-socketio==5.18.1
+
+# upstream leaves it unpinned: pytz
+pytz==2026.6
+
+# needed by apprise 2.2.0, huggingface-hub 2.5.0, jsonschema-path 0.4.6, litellm 1.111.1, which require it, though upstream's list leaves it out
+pyyaml==6.0.4
+
+# upstream leaves it unpinned: rank-bm25>=0.2.2
+rank-bm25==0.2.2
+
+# upstream leaves it unpinned: rapidfuzz
+rapidfuzz==3.14.6
+
+# needed by extruct 0.18.0, pyrdfa3 3.6.5, which require it, though upstream's list leaves it out
+rdflib==7.6.0
+
+# upstream leaves it unpinned: regex>=2026.11.9
+regex==2026.11.25
+
+# upstream leaves it unpinned: requests[socks]
+requests==2.34.2
+
+# upstream leaves it unpinned: requests-file
+requests-file==3.0.1
+
+# needed by apprise 2.2.0, which requires it, though upstream's list leaves it out
+requests-oauthlib==2.0.0
+
+# needed by openapi-schema-validator 0.8.1, which requires it, though upstream's list leaves it out
+rfc3339-validator==0.1.4
+
+# needed by jsonschema 4.26.0, referencing 0.37.0, which require it, though upstream's list leaves it out
+rpds-py==2026.9.1
+
+# needed by boto3 1.44.13, which requires it, though upstream's list leaves it out
+s3transfer==0.19.3
+
+# upstream leaves it unpinned: selenium~=4.52.0
+selenium==4.52.0
+
+# needed by python-engineio 4.15.1, which requires it, though upstream's list leaves it out
+simple-websocket==1.1.0
+
+# needed by flask-restful 0.3.10, html5lib 1.1, python-dateutil 2.9.0.post0, rfc3339-validator 0.1.4, which require it, though upstream's list leaves it out
+six==1.17.0
+
+# needed by openai 3.60.0, trio 0.35.0, which require it, though upstream's list leaves it out
+sniffio==1.3.1
+
+# needed by trio 0.35.0, which requires it, though upstream's list leaves it out
+sortedcontainers==2.4.0
+
+# needed by beautifulsoup4 4.15.0, which requires it, though upstream's list leaves it out
+soupsieve==4.1.3
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+tiktoken==0.14.0
+
+# upstream leaves it unpinned: timeago~=1.0
+timeago==1.0.16
+
+# needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
+tokenizers==0.23.3
+
+# needed by huggingface-hub 2.5.0, pyppeteer-ng 2.0.0rc16, which require it, though upstream's list leaves it out
+tqdm==4.70.1
+
+# needed by selenium 4.52.0, trio-websocket 0.12.2, which require it, though upstream's list leaves it out
+trio==0.35.0
+
+# needed by selenium 4.52.0, which requires it, though upstream's list leaves it out
+trio-websocket==0.12.2
+
+# needed by httpcore2 2.16.2, httpx2 2.16.2, which require it, though upstream's list leaves it out
+truststore==0.10.5
+
+# needed by beautifulsoup4 4.15.0, frostwork 0.2.2, huggingface-hub 2.5.0, litellm 1.111.1, mcp-types 2.3.0, openai 3.60.0, openapi-core 0.23.1, pydantic 2.14.4, pydantic-core 2.50.5, pydantic-settings 2.16.3, pyee 13.0.1, pyppeteer-ng 2.0.0rc16, selenium 4.52.0, typing-inspect 0.5.0, typing-inspection 0.4.5, which require it, though upstream's list leaves it out
+typing-extensions==4.16.0
+
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+typing-inspect==0.5.0
+
+# needed by pydantic 2.14.4, pydantic-settings 2.16.3, which require it, though upstream's list leaves it out
+typing-inspection==0.4.5
+
+# upstream leaves it unpinned: tzdata
+tzdata==2026.6
+
+# needed by apprise 2.2.0, botocore 1.44.13, pyppeteer-ng 2.0.0rc16, requests 2.34.2, selenium 4.52.0, which require it, though upstream's list leaves it out
+urllib3==2.8.0
+
+# upstream leaves it unpinned: validators~=0.36
+validators==0.36.0
+
+# needed by extruct 0.18.0, which requires it, though upstream's list leaves it out
+w3lib==2.6.0
+
+# needed by html5lib 1.1, which requires it, though upstream's list leaves it out
+webencodings==0.6.1
+
+# needed by selenium 4.52.0, which requires it, though upstream's list leaves it out
+websocket-client==1.9.2
+
+# needed by pyppeteer-ng 2.0.0rc16, which requires it, though upstream's list leaves it out
+websockets==10.4
+
+# needed by simple-websocket 1.1.0, trio-websocket 0.12.2, which require it, though upstream's list leaves it out
+wsproto==1.3.2
+
+# upstream leaves it unpinned: wtforms~=3.3
+wtforms==3.3.2
+
+# needed by aiohttp 3.14.5, which requires it, though upstream's list leaves it out
+yarl==1.25.1
+
+# needed by importlib-metadata 8.9.0, which requires it, though upstream's list leaves it out
+zipp==4.1.2
+
+# needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
+zope-event==6.2
+
+# needed by gevent 26.9.0, which requires it, though upstream's list leaves it out
+zope-interface==8.7
+
+# builds aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist, gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict, opencv-python-headless, pillow, propcache, psutil, pyyaml, regex, websockets, yarl and zope-interface from source, and chardet's Cython and mypyc hooks
+setuptools==84.2.1
+
+# builds aiohttp and brotli from source
+pkgconfig==1.6.0
+
+# builds frozenlist, propcache and yarl from source, for their own build backend
+expandvars==1.1.2
+
+# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source, and charset-normalizer's and chardet's build hooks
+cython==3.2.9
+
+# builds cryptography, frostwork, hf-xet, jiter, orjson, pydantic-core, rpds-py and tokenizers from source; jiter and pydantic-core take maturin 1.16.0 or later
+maturin==1.16.0
+
+# builds numpy from source
+meson-python==0.22.1
+
+# builds numpy from source, for meson-python
+meson==1.12.1
+
+# builds numpy from source, for meson-python
+pyproject-metadata==0.12.1
+
+# builds numpy, opencv-python-headless and rapidfuzz from source, since Docker Hardened Images have no ninja
+ninja==1.13.2
+
+# builds rapidfuzz from source
+scikit-build-core==1.1.2
+
+# builds opencv-python-headless from source
+scikit-build==0.19.1
+
+# builds opencv-python-headless from source, for scikit-build
+distro==1.9.0
+
+# builds pillow from source
+pybind11==3.1.0
+
+# builds jq and zope-interface from source, and opencv-python-headless, for scikit-build
+wheel==0.48.0
+
+# builds frozenlist, numpy, opencv-python-headless, propcache, pyyaml, rapidfuzz and yarl from source, for their own backends, meson-python, scikit-build, scikit-build-core, hatchling and setuptools-scm
+packaging==26.4
+
+# builds cffi from source, whose wheel cryptography's and gevent's builds then import, with this beside it
+pycparser==3.12
+
+# builds chardet from source
+hatchling==1.33.0
+
+# builds chardet from source, for hatchling
+pluggy==1.7.0
+
+# builds chardet from source, for its version
+hatch-vcs==0.5.0
+
+# builds chardet from source, compiling it with mypyc
+hatch-mypyc==0.16.0
+
+# builds chardet from source, for hatch-mypyc
+mypy==2.4.1
+
+# builds chardet from source, for mypy
+ast-serialize==0.13.1
+
+# builds chardet from source, for mypy
+librt==0.17.0
+
+# builds chardet from source, for mypy
+mypy-extensions==1.2.0
+
+# builds chardet from source, for mypy
+typing-extensions==4.16.0
+
+# builds chardet and rapidfuzz from source, for hatchling, hatch-mypyc, mypy and scikit-build-core
+pathspec==1.1.1
+
+# builds chardet from source, for hatchling
+tomlkit==0.15.3
+
+# builds chardet from source, for hatchling
+trove-classifiers==2026.9.21.13
+
+# builds chardet and lazy-object-proxy from source, for hatch-vcs and its own build
+setuptools-scm==10.3.4
+
+# builds chardet and lazy-object-proxy from source, for setuptools-scm
+vcs-versioning==2.6.0
+
+# builds jq alone, which asks for exactly this Cython
+cython==3.2.3
+
+# builds litellm alone, which asks for exactly this maturin
+maturin==1.15.0
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+setuptools==80.9.0
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+setuptools-scm==8.3.1
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+wheel==0.45.1
+
+# builds playwright alone, as playwright-python's pyproject.toml asks
+auditwheel==6.2.0
+
+# builds playwright alone, for auditwheel
+pyelftools==0.33
