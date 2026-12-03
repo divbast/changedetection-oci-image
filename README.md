@@ -802,7 +802,7 @@ the last one and before its own daily slot.
   in to dhi.io first.
 - `just lint` runs every lint gate, and needs a running Docker daemon
   logged in to dhi.io, for `docker build --check`, and the network, for
-  the locks' check, which reads PyPI, GitHub and npm.
+  the locks' check, which reads PyPI, GitHub, npm and crates.io.
 - `go run ./cmd/divbast-pins` writes the Python locks again;
   `go run ./cmd/divbast-pins -check` fails when they are out of date.
 - `just scan` reads the published image with

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -372,4 +373,61 @@ func TestCratesIORetries(t *testing.T) {
 	if tries != 3 {
 		t.Errorf("crates.io asked %d times; want 3: two failures, then once", tries)
 	}
+}
+
+// outage is crates.io down: each request for the crate fail answers 503,
+// and every other one hangs until its request is called off, as a host
+// that drops packets does. It counts the requests that were called off.
+type outage struct {
+	fail      string
+	mu        sync.Mutex
+	cancelled int
+}
+
+func (o *outage) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/"+o.fail+"/") {
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable", Body: http.NoBody, Request: r}, nil
+	}
+	<-r.Context().Done()
+	o.mu.Lock()
+	o.cancelled++
+	o.mu.Unlock()
+	return nil, r.Context().Err()
+}
+
+// TestShippedCratesOutage fails a run fast when crates.io is down: once
+// one crate has used up its tries, every other fetch is called off, and
+// the error names that crate and crates.io. With every request hanging,
+// the run gives up at the cap on its whole time.
+func TestShippedCratesOutage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		o := &outage{fail: "cc"}
+		c := &CratesIO{Base: CratesBase, Client: &http.Client{Transport: o}}
+		start := time.Now()
+		_, err := ShippedCrates(t.Context(), c, "pkg", rustSdist())
+		took := time.Since(start)
+		if err == nil || !strings.Contains(err.Error(), "cc 1.0.0") || !strings.Contains(err.Error(), "static.crates.io") || !strings.Contains(err.Error(), "503") {
+			t.Fatalf("ShippedCrates() with crates.io down = %v; want an error naming cc 1.0.0, static.crates.io and the 503", err)
+		}
+		// cc's three waits, and nothing more
+		if want := 130 * time.Second; took != want {
+			t.Errorf("ShippedCrates() with crates.io down took %s; want %s, cc's tries alone", took, want)
+		}
+		if strings.Count(err.Error(), "pkg's crate") != 1 {
+			t.Errorf("ShippedCrates() error = %v; want cc's alone, not one for each fetch called off", err)
+		}
+		synctest.Wait()
+		if o.cancelled == 0 {
+			t.Error("no other fetch was called off")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		c := &CratesIO{Base: CratesBase, Client: &http.Client{Transport: &outage{fail: "none"}}}
+		start := time.Now()
+		_, err := ShippedCrates(t.Context(), c, "pkg", rustSdist())
+		if took := time.Since(start); err == nil || took != CratesBudget || !strings.Contains(err.Error(), "static.crates.io") || !strings.Contains(err.Error(), "did not give every crate within 3m0s") {
+			t.Errorf("ShippedCrates() with every request hanging = %v after %s; want an error naming static.crates.io and the cap after %s", err, took, CratesBudget)
+		}
+	})
 }

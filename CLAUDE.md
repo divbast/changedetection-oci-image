@@ -276,7 +276,8 @@ the same machine.
   `divbast-testcount`
 - `just lint`: every lint gate, in both Go modules, with `modsync -check`
   and `divbast-pins -check`. Needs Docker logged in to dhi.io, for
-  `docker build --check`, and the network, for PyPI, GitHub and npm
+  `docker build --check`, and the network, for PyPI, GitHub, npm and
+  crates.io
 - `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`: the
   locks and the Playwright driver's pin, as above
 - `go run ./cmd/modsync`: gives the test module the root module's

@@ -26,6 +26,12 @@ import (
 // CratesBase is where crates.io serves each crate's .crate archive.
 const CratesBase = "https://static.crates.io/crates"
 
+// CratesBudget caps how long reading one release's crates from
+// crates.io may take, so that a host that never answers fails the run
+// in minutes, inside Renovate's limit on a post-upgrade task, rather than
+// after each crate's tries.
+const CratesBudget = 3 * time.Minute
+
 // maxManifest bounds a Cargo.toml or Cargo.lock this tool reads.
 const maxManifest = 4 << 20
 
@@ -98,12 +104,12 @@ func (c *CratesIO) Manifest(ctx context.Context, name, version string) ([]byte, 
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.Join(err, ctx.Err())
+			return nil, fmt.Errorf("%s %s from crates.io at %s: %w", name, version, c.Base, errors.Join(err, context.Cause(ctx)))
 		case <-time.After(delays[try]):
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s %s from crates.io: %w", name, version, err)
+		return nil, fmt.Errorf("%s %s from crates.io at %s: %w", name, version, c.Base, err)
 	}
 	c.mu.Lock()
 	if c.cache == nil {
@@ -386,8 +392,17 @@ func (b *crateBuild) readRegistry(ctx context.Context, c *CratesIO) error {
 			from = append(from, pkg)
 		}
 	}
+	// The first crate that fails calls every other fetch off, so an
+	// outage fails the run once one crate has used up its tries, naming
+	// it, and CratesBudget caps the whole.
+	ctx, cancel := context.WithTimeoutCause(ctx, CratesBudget,
+		fmt.Errorf("%s's crates: crates.io (%s) did not give every crate within %s", b.what, c.Base, CratesBudget))
+	defer cancel()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	got := make([]table, len(from))
-	errs := make([]error, len(from))
+	var once sync.Once
+	var first error
 	slots := make(chan struct{}, 4*fetchers)
 	var wg sync.WaitGroup
 	for i, pkg := range from {
@@ -398,14 +413,22 @@ func (b *crateBuild) readRegistry(ctx context.Context, c *CratesIO) error {
 			if err == nil {
 				err = toml.Unmarshal(text, &got[i])
 			}
-			errs[i] = wrap(b.what+"'s crate "+pkg.key(), err)
+			if err != nil {
+				once.Do(func() {
+					first = fmt.Errorf("%s's crate %s: %w", b.what, pkg.key(), err)
+					stop(first)
+				})
+			}
 		})
 	}
 	wg.Wait()
+	if first != nil {
+		return first
+	}
 	for i, pkg := range from {
 		b.manifests[pkg.key()] = got[i]
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // enable turns features, and the defaults when defaults is set, on in
