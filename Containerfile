@@ -37,7 +37,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:f1e7def2527bba32057
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
-ARG NODE_IMAGE=dhi.io/node:24.22.3-debian13@sha256:873f89d5345578fe721ce9329924aea5e76028930eb18fa9cd59d036468fc693
+ARG NODE_IMAGE=dhi.io/node:24.23.0-debian13@sha256:39abd6f77768d1ff7de438c9eaee1304be3e359ce9f5a8598e4f43023e5546e5
 # The licences of everything the image ships beyond the runtime: this
 # repository's, changedetection.io's, Go's, which PID 1 is built with,
 # each Python package's and the crates their SBOMs list, the npm packages
