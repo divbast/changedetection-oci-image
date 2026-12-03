@@ -25,12 +25,14 @@ tree the image takes. It reads the licence each shipped part declares:
 - this repository's, changedetection.io's and Go's, which PID 1 is built
   with, from the table.
 
-What the image ships beside its Python packages' own metadata, the crates,
-npm packages, DHI packages, Node and the carrier, divbast-pins cannot see
+What the image ships beside its Python packages and their crates, the npm
+packages, DHI packages, Node and the carrier, divbast-pins cannot see
 before the build: the table's other list holds their terms, and the check
 fails, printing the list to set, unless it is exactly them. divbast-pins
-writes the label from the table's own terms, each package's metadata and
-that list, and takes out an entry the metadata or the lock no longer needs.
+writes the label from the table's own terms, each package's metadata, the
+licence of each crate it reads from the packages' source releases, as the
+SBOMs list them, and that list, and takes out an entry the metadata or the
+lock no longer needs.
 
 It splits every expression on its top-level AND, sorts each OR, and fails
 unless the label names exactly those terms: this repository's first, then
@@ -240,26 +242,26 @@ class Check:
             else:
                 self.add(entry["spdx"], f"build/licences.json's entry for {name}")
             for sbom in sorted((dist / "sboms").glob("*.json")):
-                self.sbom(sbom, f"{name}'s {sbom.name}")
+                self.sbom(sbom, f"{name}'s {sbom.name}", other=False)
         for name in sorted(set(table) - seen):
             self.errors.append(
                 f"ERROR: build/licences.json names {name}, which the image no longer ships: "
                 "take its entry out, as go run ./cmd/divbast-pins does"
             )
 
-    def sbom(self, path: pathlib.Path, what: str) -> None:
-        """Gather the licence of every component a CycloneDX SBOM lists."""
+    def sbom(self, path: pathlib.Path, what: str, *, other: bool = True) -> None:
+        """Gather the licence of every component a CycloneDX SBOM lists, to the other terms when other is set."""
         names = self.table["sbom"]
         for component in json.loads(path.read_text()).get("components", []):
             for licence in component.get("licenses", []):
                 if "expression" in licence:
-                    self.add(licence["expression"], f"{what}, {component['name']}", other=True)
+                    self.add(licence["expression"], f"{what}, {component['name']}", other=other)
                     continue
                 body = licence.get("license", {})
                 if "id" in body:
-                    self.add(body["id"], f"{what}, {component['name']}", other=True)
+                    self.add(body["id"], f"{what}, {component['name']}", other=other)
                 elif body.get("name") in names:
-                    self.add(names[body["name"]], f"build/licences.json's SPDX name for {body['name']!r}", other=True)
+                    self.add(names[body["name"]], f"build/licences.json's SPDX name for {body['name']!r}", other=other)
                 else:
                     self.errors.append(
                         f"ERROR: {what} gives {component['name']} the licence {body.get('name')!r}, "
@@ -352,7 +354,7 @@ class Check:
         for term in ordered(have_set - self.other):
             self.errors.append(
                 f"ERROR: build/licences.json's other list names {term}, which nothing the image ships beside its "
-                "Python packages' metadata declares"
+                "Python packages and their crates declares"
             )
         self.errors.append(f"ERROR: set build/licences.json's other list to: {json.dumps(want)}")
 

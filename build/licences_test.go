@@ -69,7 +69,7 @@ func good() fixture {
 			"sbom":      map[string]any{"BSD-variant": "bzip2-1.0.6"},
 			"other": []any{
 				"bzip2-1.0.6", "ICU", "MIT", "Unicode-3.0", "X11",
-				"(Apache-2.0 OR MIT)", "(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)",
+				"(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)",
 			},
 		},
 		expect: "BSD-2-Clause AND Apache-2.0 AND BSD-3-Clause AND bzip2-1.0.6 AND ICU AND MIT AND Unicode-3.0 AND X11 " +
@@ -203,12 +203,14 @@ func TestCheckLicencesFails(t *testing.T) {
 			delete(f.packages, "nodejs-24")
 			f.packages["nodejs-26"] = ""
 		}, []string{"ships DHI's nodejs-26, which build/licences.json's node table does not name"}},
-		{"other-leaves-out", func(f *fixture) {
-			f.sboms["modern"] = strings.Replace(f.sboms["modern"], "Apache-2.0  OR  MIT", "Apache-2.0 OR Zlib", 1)
+		{"other-leaves-out", func(f *fixture) { f.section("npm")["ws"] = "ISC" }, []string{
+			"other list leaves out ISC, which the image ships",
+			`set build/licences.json's other list to: ["bzip2-1.0.6", "ICU", "ISC", "MIT", "Unicode-3.0", "X11", "(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)"]`,
+		}},
+		{"other-names-crate", func(f *fixture) {
+			f.table["other"] = append([]any{"(Apache-2.0 OR MIT)"}, f.table["other"].([]any)...)
 		}, []string{
-			"other list leaves out (Apache-2.0 OR Zlib), which the image ships",
-			"other list names (Apache-2.0 OR MIT), which nothing the image ships beside its Python packages' metadata declares",
-			`set build/licences.json's other list to: ["bzip2-1.0.6", "ICU", "MIT", "Unicode-3.0", "X11", "(Apache-2.0 OR Zlib)", "(GPL-2.0-only OR GPL-3.0-only)", "(GPL-2.0-or-later OR MIT)"]`,
+			"other list names (Apache-2.0 OR MIT), which nothing the image ships beside its Python packages and their crates declares",
 		}},
 		{"other-missing", func(f *fixture) { delete(f.table, "other") }, []string{"set build/licences.json's other list to: "}},
 		{"table-expression-unreadable", func(f *fixture) {
@@ -274,7 +276,9 @@ print(len(exprs))
 }
 
 // labelOf is the label and table divbast-pins writes for f: its packages'
-// metadata, read by pins.ParseMetadata, and its table.
+// metadata, read by pins.ParseMetadata, the crates its packages' SBOMs
+// list, as pins.ShippedCrates reads them from the packages' source, and
+// its table.
 func labelOf(t *testing.T, f *fixture) (label string, written map[string]any) {
 	t.Helper()
 	table, err := json.Marshal(f.table)
@@ -289,7 +293,27 @@ func labelOf(t *testing.T, f *fixture) (label string, written map[string]any) {
 		}
 		metas = append(metas, m)
 	}
-	out, label, _, err := pins.Licences(table, metas)
+	crates := make([]pins.Crate, 0, 2*len(f.sboms))
+	for _, sbom := range f.sboms {
+		var doc struct {
+			Components []struct {
+				Name     string `json:"name"`
+				Licenses []struct {
+					Expression string `json:"expression"`
+					License    struct {
+						ID string `json:"id"`
+					} `json:"license"`
+				} `json:"licenses"`
+			} `json:"components"`
+		}
+		if err = json.Unmarshal([]byte(sbom), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range doc.Components {
+			crates = append(crates, pins.Crate{Name: c.Name, Version: "1.0.0", Licence: c.Licenses[0].Expression + c.Licenses[0].License.ID})
+		}
+	}
+	out, label, _, err := pins.Licences(table, metas, crates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +328,9 @@ func labelOf(t *testing.T, f *fixture) (label string, written map[string]any) {
 // tool and the check read every expression and order every term alike.
 // A package that now declares a License-Expression, whose terms differ
 // from its entry's, and one the image no longer ships, each lose their
-// entry, and the label follows the expression.
+// entry, and the label follows the expression. A crate whose licence
+// changes passes too, with the table's other list as it was: the tool
+// reads crates' licences, so no one need.
 func TestLicencesLabelMatches(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -314,6 +340,9 @@ func TestLicencesLabelMatches(t *testing.T) {
 		{"as-is", func(*fixture) {}},
 		{"now-declares", func(f *fixture) { f.dists["old_pkg"] += "License-Expression: (BSD-3-Clause OR MIT) AND Zlib\n" }},
 		{"gone", func(f *fixture) { delete(f.dists, "old_pkg") }},
+		{"crate-licence-changed", func(f *fixture) {
+			f.sboms["modern"] = strings.Replace(f.sboms["modern"], `"id":"Unicode-3.0"`, `"id":"Unicode-DFS-2016"`, 1)
+		}},
 		{"nested", func(f *fixture) {
 			f.dists["modern"] = strings.Replace(f.dists["modern"], "MIT OR Apache-2.0", "((MIT OR 0BSD) OR Apache-2.0) AND (LLVM-exception OR Apache-2.0 WITH LLVM-exception) and isc", 1)
 		}},
@@ -321,7 +350,7 @@ func TestLicencesLabelMatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := good()
-			f.dists = maps.Clone(f.dists)
+			f.dists, f.sboms = maps.Clone(f.dists), maps.Clone(f.sboms)
 			tt.change(&f)
 			f.expect, f.table = labelOf(t, &f)
 			if r := checkLicences(t, &f); r.code != 0 || r.stderr != "" {

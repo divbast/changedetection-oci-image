@@ -57,8 +57,8 @@ const licencesTable = `{
 }
 `
 
-// TestLicences writes the label from the table's own and other terms and
-// each package's metadata, takes out the entry of a package that now
+// TestLicences writes the label from the table's own and other terms,
+// each package's metadata and each crate's licence, takes out the entry of a package that now
 // declares an expression and of one the image no longer ships, leaving
 // the rest of the table as it is written, and notes, leaving out its
 // terms, a package it cannot resolve.
@@ -70,11 +70,12 @@ func TestLicences(t *testing.T) {
 		{Name: "unread", Declared: "License: GPL; Classifiers: "},
 		ProjectMetadata("playwright", []byte("[project]\nname = \"playwright\"\nlicense = \"Apache-2.0 WITH LLVM-exception\"\n")),
 	}
-	out, label, notes, err := Licences([]byte(licencesTable), metas)
+	crates := []Crate{{"winapi", "0.3.9", "MIT OR BSL-1.0"}, {"zlib-rs", "0.5.0", "Zlib"}}
+	out, label, notes, err := Licences([]byte(licencesTable), metas, crates)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "BSD-2-Clause AND Apache-2.0 AND BSD-3-Clause AND Zlib AND (0BSD OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception)"; label != want {
+	if want := "BSD-2-Clause AND Apache-2.0 AND BSD-3-Clause AND Zlib AND (0BSD OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception) AND (BSL-1.0 OR MIT)"; label != want {
 		t.Errorf("Licences() label =\n%s\nwant\n%s", label, want)
 	}
 	want := strings.Replace(licencesTable, `,
@@ -98,16 +99,19 @@ func TestLicences(t *testing.T) {
 
 	// Metadata other than the entry's: the entry's terms are left out
 	metas[0].Declared = "License: MIT; Classifiers: "
-	_, label, notes, err = Licences([]byte(licencesTable), metas[:1])
+	_, label, notes, err = Licences([]byte(licencesTable), metas[:1], nil)
 	if err != nil || strings.Contains(label, "BSD-3-Clause") || len(notes) != 3 || !strings.Contains(notes[2], "zeta's metadata now says") {
 		t.Errorf("Licences() with zeta's metadata changed = %q, %q, %v; want no BSD-3-Clause, and a note naming zeta", label, notes, err)
 	}
 
 	// A table the check could not read either
 	for _, bad := range []string{`{"own": {"this repository": "BSD-2-Clause"}}`, `{"own": {"this repository": "BSD-2-Clause"}, "other": ["MIT AND"]}`} {
-		if _, _, _, err = Licences([]byte(bad), nil); err == nil {
+		if _, _, _, err = Licences([]byte(bad), nil, nil); err == nil {
 			t.Errorf("Licences(%s) = nil; want an error", bad)
 		}
+	}
+	if _, _, _, err = Licences([]byte(licencesTable), nil, []Crate{{"odd", "1.0.0", "MIT OR"}}); err == nil || !strings.Contains(err.Error(), "odd 1.0.0") {
+		t.Errorf("Licences() with a crate licence that is no SPDX expression = %v; want an error naming the crate", err)
 	}
 }
 

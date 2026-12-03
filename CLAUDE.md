@@ -240,8 +240,9 @@ the same machine.
   its `_build_hook/backend.py`, the string for wheels that are not abi3,
   and chardet's custom and mypyc hatch hooks' `dependencies`. A hook file
   missing, or written in a form the tool does not read, fails the run,
-  naming it: the tool never reads such a hook as asking for nothing. When a package's pull request moves it to a release that asks
-  for a backend build.lock's pin is not, its post-upgrade run
+  naming it: the tool never reads such a hook as asking for nothing.
+  When a package's pull request moves it to a release that asks for a
+  backend build.lock's pin is not, its post-upgrade run
   (`FollowBuildRequirements`) moves that pin to the newest final release
   that meets every build and backend that asks for it, is not yanked, and
   was uploaded at least 3 days ago, and writes build.lock again; with none
@@ -324,19 +325,31 @@ the same machine.
   the metadata it had when read; a Debian `License:` name; a copyright
   file that is not machine-readable, held to its sha256; Node's
   components. Its `other` list holds the terms of everything but the
-  Python packages' own metadata, which the check holds to the tree
+  Python packages and their crates: the npm packages, the DHI packages,
+  Node and the carrier, which the check holds to the tree
 - **`divbast-pins` writes the label**, in the same run as the locks, so
   in every Renovate pull request that moves a Python package
   (`Licences`): from the table's own terms, each package's metadata (the
   wheel's METADATA, which PyPI serves beside it, a source release's
-  PKG-INFO, Playwright's `pyproject.toml` license) and the `other` list,
-  in the check's own normal form and order. It takes out a python entry
-  whose package now declares a License-Expression, which wins over the
-  entry, and one for a package the lock no longer holds. What only a
+  PKG-INFO, Playwright's `pyproject.toml` license), the crates' licences
+  and the `other` list, in the check's own normal form and order. The
+  crates are those maturin compiles into each wheel, as the SBOM it
+  writes lists them (`ShippedCrates`): read from the source release's
+  Cargo.lock and the extension's Cargo.toml, each crate's licence from its
+  Cargo.toml in the release or in its archive on crates.io, following
+  Cargo's resolver (features unified across the workspace, every target,
+  no dev-dependencies). So a crate's new licence, in any pull request that
+  moves a Python package, goes green by itself. A crate with no licence, a
+  release with no Cargo.lock, or a dependency the lock does not answer
+  once fails the run, naming it. The tool reads TOML with
+  `github.com/pelletier/go-toml/v2`, which the gomod rule moves. It
+  takes out a python entry whose package now declares a
+  License-Expression, which wins over the entry, and one for a package
+  the lock no longer holds. What only a
   person can read stays a red build naming it: a package with no
   License-Expression and no entry, one whose License line or classifiers
-  changed, and any new term among the crates, npm packages, DHI packages,
-  Node or the carrier, which the check prints the `other` list for.
+  changed, and any new term among the npm packages, DHI packages, Node
+  or the carrier, which the check prints the `other` list for.
   `build/licences_test.go` runs the check against fixtures, with the
   host's `python3`, sees each way it can fail fail, and passes it on the
   label and table `pins.Licences` writes for them

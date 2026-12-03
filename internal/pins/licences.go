@@ -113,17 +113,19 @@ func ProjectMetadata(name string, project []byte) Metadata {
 }
 
 // Licences returns the licences label of an image whose Python packages
-// have metas, with table, build/licences.json, giving what the rest of
-// the image ships, and the table as it should be, as check-licences.py
-// reads them:
+// have metas, and compile in crates, with table, build/licences.json,
+// giving what the rest of the image ships, and the table as it should be,
+// as check-licences.py reads them:
 //   - table's own terms, first this repository's, then the rest;
 //   - each package's License-Expression, or, for one that declares none,
 //     the expression table's python entry for it gives, which holds when
 //     the entry's metadata is the package's;
+//   - each crate's licence, as the SBOM maturin writes beside the wheel
+//     gives it (ShippedCrates);
 //   - table's other terms, which the build reads from what the tool cannot
-//     see before it: the crates the packages' SBOMs list, the npm packages
-//     of Playwright's driver, the DHI packages, Node and the poppler
-//     carrier, and check-licences.py holds to the tree.
+//     see before it: the npm packages of Playwright's driver, the DHI
+//     packages, Node and the poppler carrier, and check-licences.py holds
+//     to the tree.
 //
 // A python entry for a package that now declares a License-Expression is
 // taken out, and so is one for a package no meta names: the expression,
@@ -133,7 +135,7 @@ func ProjectMetadata(name string, project []byte) Metadata {
 // only a person reading its licence files can say them, and the build's
 // check fails, naming it, until one does. A table or an expression that
 // cannot be read is an error.
-func Licences(table []byte, metas []Metadata) (out []byte, label string, notes []string, err error) {
+func Licences(table []byte, metas []Metadata, crates []Crate) (out []byte, label string, notes []string, err error) {
 	var t struct {
 		Own    map[string]string `json:"own"`
 		Python map[string]struct {
@@ -160,6 +162,9 @@ func Licences(table []byte, metas []Metadata) (out []byte, label string, notes [
 	}
 	for _, term := range *t.Other {
 		errs = append(errs, wrap(LicencesPath+"'s other terms", SPDXTerms(term, found)))
+	}
+	for _, c := range crates {
+		errs = append(errs, wrap("the licence of the crate "+c.Name+" "+c.Version, SPDXTerms(c.Licence, found)))
 	}
 	var drop []string
 	seen := map[string]bool{}

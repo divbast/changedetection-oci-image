@@ -65,6 +65,9 @@ type Sources struct {
 	// API is GitHub's REST API, which FollowUpstreamPlaywright asks for
 	// playwright-python's tags.
 	API *GitHubAPI
+	// Crates is crates.io, which ShippedCrates reads each crate's
+	// Cargo.toml from.
+	Crates *CratesIO
 }
 
 // GitHubAPI is GitHub's REST API at Base, asked with Token when it is
@@ -80,7 +83,8 @@ func DefaultSources() Sources {
 	return Sources{
 		PyPI: &PyPI{Base: "https://pypi.org", Client: c}, Client: c,
 		GitHub: "https://raw.githubusercontent.com", NPM: "https://registry.npmjs.org",
-		API: &GitHubAPI{Base: "https://api.github.com"},
+		API:    &GitHubAPI{Base: "https://api.github.com"},
+		Crates: &CratesIO{Base: CratesBase, Client: c},
 	}
 }
 
@@ -104,26 +108,28 @@ const fetchers = 8
 //     [build-system] or build hook, as BuildAskers reads them, bounds, as
 //     Bounds says, so Renovate proposes no version of it the build would
 //     refuse, Playwright's requirements among them, as PlaywrightAsker
-//     gives them,
-//     and one that holds playwright-python's tags to the range upstream's
-//     Dockerfile asks of playwright, as PlaywrightTags says;
+//     gives them, and one that holds playwright-python's tags to the
+//     range upstream's Dockerfile asks of playwright, as PlaywrightTags
+//     says;
 //   - pins.txt, with each runtime pin that Playwright's pyproject.toml
 //     asks for at another version moved, as FollowPlaywrightRequirements
 //     says, and each build.lock pin a source release's [build-system] or
-//     build hook asks for at another version moved, as FollowBuildRequirements says,
-//     and each pin for Playwright's build alone that
-//     playwright-python's pyproject.toml asks for with == at that
-//     version, as SetScopeBackends writes it, and each pin for another
+//     build hook asks for at another version moved, as
+//     FollowBuildRequirements says, and each pin for Playwright's build
+//     alone that playwright-python's pyproject.toml asks for with == at
+//     that version, as SetScopeBackends writes it, and each pin for another
 //     package's build alone at the version that package's locked source
 //     release asks for with == in its [build-system];
 //   - the Containerfile, with PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT
 //     moved into the range upstream's Dockerfile asks for when they are
 //     outside it, as FollowUpstreamPlaywright says, and the Playwright
-//     driver's version and checksum Beside writes, after its checks of what upstream's
-//     Dockerfile installs beside its requirements;
+//     driver's version and checksum Beside writes, after its checks of
+//     what upstream's Dockerfile installs beside its requirements;
 //   - build/licences.json, when root has one, with each python entry
 //     Licences takes out taken out, and the Containerfile's LICENSES set
-//     to the label Licences writes from it and each package's metadata;
+//     to the label Licences writes from it, each package's metadata and
+//     the crates each source release maturin builds compiles in, as
+//     ShippedCrates reads them, each crate's Cargo.toml from crates.io;
 //   - ty.toml, when root has one, with its python-version the
 //     Containerfile's Python, so ty checks the app's own code against
 //     the Python the image runs;
@@ -370,9 +376,20 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 			return nil, nil, metaErr
 		}
 		metas = append(metas, ProjectMetadata(playwrightName, projects[PlaywrightScope].text))
+		var crates []Crate
+		for _, l := range locked {
+			if !l.FromSource {
+				continue
+			}
+			shipped, crateErr := ShippedCrates(ctx, src.Crates, l.Name, sdists[Normalize(l.Name)])
+			if crateErr != nil {
+				return nil, nil, crateErr
+			}
+			crates = append(crates, shipped...)
+		}
 		var label string
 		var licenceNotes []string
-		if table, label, licenceNotes, err = Licences(table, metas); err != nil {
+		if table, label, licenceNotes, err = Licences(table, metas, crates); err != nil {
 			return nil, nil, err
 		}
 		notes = append(notes, licenceNotes...)

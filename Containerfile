@@ -47,12 +47,12 @@ ARG NODE_IMAGE=dhi.io/node:24.22.3-debian13@sha256:873f89d5345578fe721ce9329924a
 # takes, by build/licences.json for what declares no SPDX expression, and
 # fails the build, naming the expression to set here, unless this is
 # exactly them. go run ./cmd/divbast-pins writes it, in every pull request
-# that moves a Python package, from each package's metadata and the
+# that moves a Python package, from each package's metadata, the crates
+# it reads from each source release's Cargo.lock and crates.io, and the
 # table, whose other list holds the terms of what the tool cannot read
-# before the build: the crates, npm packages, DHI packages, Node and
-# poppler. Which file carries which licence is in each package's
-# dist-info, in /usr/share/doc/<package>/copyright, and in
-# /usr/local/share/doc/poppler.
+# before the build: the npm packages, DHI packages, Node and poppler.
+# Which file carries which licence is in each package's dist-info, in
+# /usr/share/doc/<package>/copyright, and in /usr/local/share/doc/poppler.
 ARG LICENSES="BSD-2-Clause AND 0BSD AND Apache-2.0 AND Artistic-2.0 AND BlueOak-1.0.0 AND BSD-3-Clause AND BSL-1.0 AND bzip2-1.0.6 AND CC-BY-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND CNRI-Python AND FSFULLR AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-sell-variant AND ICU AND ISC AND LGPL-2.1-or-later AND Libpng AND LicenseRef-BSD-BY-LC-NE AND LicenseRef-BSD-like-with-advertising-clause AND LicenseRef-g10-permissive AND LicenseRef-OCB-1 AND LicenseRef-Public-Domain AND MIT AND MIT-0 AND MIT-CMU AND MPL-2.0 AND NAIST-2003 AND NTP AND PSF-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND W3C AND X11 AND Zlib AND ZPL-2.1 AND ((Apache-2.0 WITH LLVM-exception) OR Apache-2.0 OR CC0-1.0) AND ((Apache-2.0 WITH LLVM-exception) OR Apache-2.0 OR MIT) AND (0BSD OR Apache-2.0 OR MIT) AND (Apache-2.0 OR BSD-1-Clause OR MIT) AND (Apache-2.0 OR BSD-2-Clause OR MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (Apache-2.0 OR BSD-3-Clause OR Libpng) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 OR BSL-1.0 OR MIT) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 OR CC0-1.0 OR MIT OR Unlicense) AND (Apache-2.0 OR CC0-1.0 OR MIT-0) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) AND (Apache-2.0 OR ISC) AND (Apache-2.0 OR LGPL-2.1-or-later OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause OR CC0-1.0) AND (BSD-2-Clause OR LGPL-3.0-or-later) AND (BSD-3-Clause OR EPL-2.0) AND (BSD-3-Clause OR GPL-1.0-or-later) AND (BSD-3-Clause OR GPL-2.0-only) AND (BSD-3-Clause OR LGPL-2.1-or-later) AND (GPL-2.0-only OR GPL-3.0-only) AND (GPL-2.0-or-later OR LicenseRef-BSD-like-with-advertising-clause) AND (GPL-2.0-or-later WITH Autoconf-exception-2.0) AND (GPL-3.0-or-later WITH Autoconf-exception-3.0) AND (MIT OR Unlicense)"
 
 FROM ${RUNTIME_IMAGE} AS runtime

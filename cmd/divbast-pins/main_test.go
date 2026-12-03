@@ -107,6 +107,21 @@ func sdistOf(top string, requires ...string) []byte {
 		files[top+"/pyproject.toml"] = "[build-system]\nrequires = [\"" + strings.Join(requires, "\", \"") + "\"]\nbuild-backend = \"setuptools.build_meta\"\n"
 		files[top+"/tests/pyproject.toml"] = "[build-system]\nrequires = []\n"
 	}
+	if slices.ContainsFunc(requires, func(r string) bool { return strings.HasPrefix(r, "maturin") }) {
+		// a Rust extension, which compiles in one crate from crates.io
+		files[top+"/Cargo.toml"] = "[package]\nname = \"ext\"\nversion = \"0.1.0\"\nlicense = \"Apache-2.0\"\n\n[dependencies]\nlibc = \"0.2\"\n"
+		files[top+"/Cargo.lock"] = "version = 4\n\n[[package]]\nname = \"ext\"\nversion = \"0.1.0\"\ndependencies = [\"libc\"]\n\n" +
+			"[[package]]\nname = \"libc\"\nversion = \"0.2.180\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+	}
+	return tarGz(files)
+}
+
+// libcCrate is crates.io's archive of the one crate the fixture's Rust
+// extension compiles in.
+var libcCrate = tarGz(map[string]string{"libc-0.2.180/Cargo.toml": "[package]\nname = \"libc\"\nversion = \"0.2.180\"\nlicense = \"MIT OR Apache-2.0\"\n"})
+
+// tarGz is a .tar.gz of files.
+func tarGz(files map[string]string) []byte {
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)
 	tw := tar.NewWriter(gz)
@@ -255,6 +270,8 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 			_, _ = w.Write([]byte(optionsRequirements))
 		case metadata[r.URL.Path] != nil:
 			_, _ = w.Write(metadata[r.URL.Path])
+		case r.URL.Path == "/crates/libc/libc-0.2.180.crate":
+			_, _ = w.Write(libcCrate)
 		case sdists[strings.TrimPrefix(r.URL.Path, "/files/")] != nil:
 			_, _ = w.Write(sdists[strings.TrimPrefix(r.URL.Path, "/files/")])
 		case strings.HasPrefix(r.URL.Path, "/files/") && strings.HasSuffix(r.URL.Path, ".tar.gz"):
@@ -274,7 +291,10 @@ func servers(t *testing.T, yanked ...string) (src *pins.Sources, base string) {
 	}))
 	t.Cleanup(srv.Close)
 	client := &http.Client{Transport: filesTo{srv: srv, next: srv.Client().Transport}}
-	return &pins.Sources{PyPI: &pins.PyPI{Base: srv.URL, Client: client}, Client: client, GitHub: srv.URL, NPM: srv.URL + "/npm"}, srv.URL
+	return &pins.Sources{
+		PyPI: &pins.PyPI{Base: srv.URL, Client: client}, Client: client, GitHub: srv.URL, NPM: srv.URL + "/npm",
+		Crates: &pins.CratesIO{Base: srv.URL + "/crates", Client: client},
+	}, srv.URL
 }
 
 // repo writes a repository holding the Containerfile, pins.txt, and
@@ -880,7 +900,8 @@ func TestSourceBuildFollows(t *testing.T) {
 
 // TestLicencesFollow is a repository with build/licences.json: generate
 // writes the Containerfile's LICENSES from the table's own and other
-// terms and each package's metadata, takes out the entry of a package the
+// terms, each package's metadata and the licence of the crate
+// cryptography's extension compiles in, from crates.io, takes out the entry of a package the
 // image no longer ships, and -check then holds both.
 func TestLicencesFollow(t *testing.T) {
 	t.Parallel()
@@ -901,7 +922,7 @@ func TestLicencesFollow(t *testing.T) {
 	if code != 0 || !strings.Contains(errs, "no longer ships gone") {
 		t.Fatalf("generate = %d; stderr: %s; want 0, and a note that gone's entry is taken out", code, errs)
 	}
-	if got, want := read(t, dir, "Containerfile"), strings.Replace(cf, `"MIT"`, `"BSD-2-Clause AND Apache-2.0 AND MIT AND Zlib"`, 1); got != want {
+	if got, want := read(t, dir, "Containerfile"), strings.Replace(cf, `"MIT"`, `"BSD-2-Clause AND Apache-2.0 AND MIT AND Zlib AND (Apache-2.0 OR MIT)"`, 1); got != want {
 		t.Errorf("Containerfile =\n%s\nwant\n%s", got, want)
 	}
 	if got, want := read(t, dir, "build/licences.json"), "{\n  \"own\": {\n    \"this repository\": \"BSD-2-Clause\"\n  },\n  \"python\": {},\n  \"other\": [\n    \"Zlib\"\n  ]\n}\n"; got != want {

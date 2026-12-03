@@ -65,21 +65,27 @@ func ReadSdist(ctx context.Context, c *PyPI, f File, files ...string) (Sdist, er
 		if nextErr != nil {
 			return out, fmt.Errorf("%s: %w", f.Name, nextErr)
 		}
-		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one, and
-		// <top>/<file> for each of files
+		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one;
+		// <top>/<file> for each of files; and every Cargo.toml and
+		// Cargo.lock, which ShippedCrates reads
 		clean := path.Clean(h.Name)
 		_, below, _ := strings.Cut(clean, "/")
 		base := path.Base(clean)
 		top := strings.Count(clean, "/") == 1 && (base == "pyproject.toml" || base == "PKG-INFO")
-		if h.Typeflag != tar.TypeReg || (!top && !slices.Contains(files, below)) {
+		cargo := base == "Cargo.toml" || base == "Cargo.lock"
+		if h.Typeflag != tar.TypeReg || (!top && !cargo && !slices.Contains(files, below)) {
 			continue
 		}
-		text, readErr := io.ReadAll(io.LimitReader(tr, maxProject+1))
+		limit := int64(maxProject)
+		if cargo {
+			limit = maxManifest
+		}
+		text, readErr := io.ReadAll(io.LimitReader(tr, limit+1))
 		if readErr != nil {
 			return out, fmt.Errorf("%s: %w", f.Name, readErr)
 		}
-		if len(text) > maxProject {
-			return out, fmt.Errorf("%s's %s is more than %d bytes", f.Name, base, maxProject)
+		if int64(len(text)) > limit {
+			return out, fmt.Errorf("%s's %s is more than %d bytes", f.Name, below, limit)
 		}
 		switch {
 		case !top:
