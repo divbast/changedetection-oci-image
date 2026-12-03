@@ -9,8 +9,7 @@ repository puts it in a container image that runs with no Linux
 capabilities, no new privileges, a read-only root filesystem and a
 non-root user, with no shell and no system package manager.
 
-The image is to be published as `ghcr.io/divbast/changedetection`; it is
-not published yet. Its program, `divbast-changedetection`, checks its
+The image is published as `ghcr.io/divbast/changedetection`. Its program, `divbast-changedetection`, checks its
 settings and the data folder, then starts changedetection.io on port
 5000. Pages that need a real browser, for screenshots, browser steps and
 the visual selector, are loaded by a second image,
@@ -727,8 +726,7 @@ the same purpose, at one pinned release of it:
   `required` job is the one check `main`'s ruleset requires. From the
   daily slot, at 23:07 UTC, and the button, on `main`, it then calls
   `app-publish.yml`, which publishes `ghcr.io/divbast/changedetection`
-  when `main` moved since the published image. For now it rehearses: it
-  publishes to a registry inside the job, and nothing reaches ghcr.io.
+  when `main` moved since the published image.
 - `renovate.yml` runs Renovate, daily at 18:25 UTC.
 - `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when a
   Renovate pull request has been open more than 14 days or red or pending
