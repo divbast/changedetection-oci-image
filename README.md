@@ -7,7 +7,7 @@
 watches web pages for changes and tells you when they change. This
 repository puts it in a container image that runs with no Linux
 capabilities, no new privileges, a read-only root filesystem and a
-non-root user, with no shell and no package manager.
+non-root user, with no shell and no system package manager.
 
 The image is to be published as `ghcr.io/divbast/changedetection`; it is
 not published yet. Its program, `divbast-changedetection`, checks its
@@ -30,7 +30,7 @@ which divbast also publishes.
 | tmpfs required | `/tmp`, 2 GiB, which nothing can run from (`--tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g`) |
 | Processes | PID 1, `divbast-changedetection serve`, and changedetection.io under it, with the programs it starts: `pdftohtml`, its worker processes and Playwright's driver |
 | Shell in image | none |
-| Package manager | none |
+| Package manager | no system one; the Python base ships pip, which nothing here runs, and changedetection.io's own packages are in a venv with no pip |
 | Outbound network | what you set up, and the two example watches every new datastore starts with; see [What the app contacts on its own](#what-the-app-contacts-on-its-own) |
 | Healthy | the shipped probe, `divbast-changedetection health`: the login page answers 200, and port 5000 is listened on, on every address |
 | Stopping | on SIGTERM, it passes the stop to changedetection.io, and exits 0 when it ends; after 8 seconds it stops it by force, and exits 137 |
@@ -98,8 +98,11 @@ therefore keeps other programs on the network away from the browser, but
 not changedetection.io's own users, nor anyone who can read its log.
 Put the browser on a network that only changedetection.io shares, as the
 Compose example below does, and treat changedetection.io's log as
-holding the token. changedetection.io logs at its most detailed level
-unless you say otherwise; `LOGGER_LEVEL=INFO` writes less.
+holding the token. changedetection.io logs at `DEBUG` unless you say
+otherwise, and writes the address, token included, at `INFO`, once for
+every check that uses the browser, so `LOGGER_LEVEL=INFO` still writes
+it. `LOGGER_LEVEL=WARNING` leaves those lines out; an error that comes
+from the browser connection can still quote the address.
 
 ### Docker
 
@@ -181,8 +184,10 @@ services:
       # The same token as the browser's, from the same secret: the image
       # makes the browser's address from it
       CHROMIUM_TOKEN_FILE: /run/secrets/chromium-token
-      # Less detail in the log, which holds the browser's address
-      LOGGER_LEVEL: INFO
+      # Leaves out the lines that write the browser's address, token
+      # included, on every check; an error from the browser can still
+      # quote it
+      LOGGER_LEVEL: WARNING
       # To watch a page on your own network, uncomment this here and on
       # the chromium service below: both must allow it
       # ALLOW_IANA_RESTRICTED_ADDRESSES: "true"
@@ -290,7 +295,7 @@ spec:
             - name: CHROMIUM_TOKEN_FILE
               value: /run/secrets/chromium/chromium-token
             - name: LOGGER_LEVEL
-              value: INFO
+              value: WARNING
           ports:
             - {name: http, containerPort: 5000}
           securityContext:
@@ -420,7 +425,9 @@ and the browser.
 
 changedetection.io loads plugins, Python packages that add to what it
 does. Upstream's image installs them at each start, from
-`EXTRA_PACKAGES`. This image has no package manager to do that, and
+`EXTRA_PACKAGES`. This image cannot install packages when it starts:
+its root filesystem is read-only, and changedetection.io's venv has no
+pip. The Python base ships pip, but nothing here runs it. The image
 refuses to start when `EXTRA_PACKAGES` is set:
 
     divbast-changedetection: EXTRA_PACKAGES is not supported: build an image with your plugins as the README's "Plugins" section shows
@@ -586,9 +593,12 @@ image. It differs in these ways:
 ## Base
 
 The image is Docker Hardened Images' Python runtime on Debian 13, which
-has no shell and no package manager, as uid 65532. Every Python package
-is built from its source release inside the build, with no network,
-against Docker Hardened Images' libraries, except where a package ships
+has no shell and no system package manager, as uid 65532. That image
+ships pip, setuptools and wheel beside Python, and this one keeps them:
+nothing here runs them, and changedetection.io's own packages are in a
+venv of their own, with no pip in it. Every Python package is built
+from its source release inside the build, with no network, against
+Docker Hardened Images' libraries, except where a package ships
 only pure Python, and tiktoken, whose source release carries no list of
 the Rust code it builds with, and which comes as PyPI's compiled wheels
 instead. Each file is checked by its sha256 before anything reads it.
@@ -643,8 +653,8 @@ digest, run as its README says.
 - The image and the data folder:
   - `TestContract`: divbast's shared checks of the confinement: no
     capability, no new privileges, a read-only root, uid 65532, the image's
-    program as PID 1, no shell, no package manager, 5000 the only port, no
-    traffic out, and the health check
+    program as PID 1, no shell, no system package manager, 5000 the only
+    port, no traffic out, and the health check
   - `TestFirstStartEmptyDatastore`: on a new volume, the app starts,
     becomes healthy, says no browser is set up, and everything it writes
     is 65532's

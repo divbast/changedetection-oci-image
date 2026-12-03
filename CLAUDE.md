@@ -58,7 +58,7 @@ this project's one record of LLM involvement.
 | Port | **5000**, on `::` (`0.0.0.0` where the kernel has no IPv6); a user's `LISTEN_HOST` wins. Nothing else listens |
 | tmpfs required | exactly one: `/tmp`, **2 GiB**, `noexec,nosuid,nodev`, which the suite gives every container (`tmpfsSize`) |
 | Writable | `/datastore`, a volume, uid 65532's, and `/tmp`. No `VOLUME` |
-| Shell, package manager | **none**; DHI's Python runtime ships pip, which nothing runs |
+| Shell, package manager | **none** of the system's; DHI's Python runtime ships pip, setuptools and wheel, which nothing runs, and the app's venv has no pip |
 | Processes | PID 1 `divbast-changedetection serve`; under it `/app/venv/bin/python /app/changedetection.py -d /datastore`, and what it starts: `pdftohtml`, the processes of its process pool, Playwright's driver on DHI's Node. PID 1 reaps every orphan |
 | Healthy | `divbast-changedetection health`: `GET /login` answers **200**, over HTTPS when `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE` are both set; 5000 listened on, on every address. `HEALTHCHECK` every 30 s, timeout 10 s, start period 60 s, 3 retries |
 | Stop | SIGTERM or SIGINT: one SIGTERM to the app; exit 0 when it ends as a stop; after **8 s** (`supervise.StopBound`), SIGKILL to its process group and exit 137 |
@@ -68,9 +68,13 @@ this project's one record of LLM involvement.
 - **The token is visible to the app's users, by decision.** The app
   writes the whole browser URL, token included, to its log, and shows it
   to every logged-in user in its fetcher choices; upstream is not
-  patched. The README says so, and to keep the browser on a network only
-  the app shares, and advises `LOGGER_LEVEL=INFO`. Never claim the token
-  guards against the app's own users
+  patched. Upstream writes it at `INFO` on every check through the
+  browser (`_log_fetcher_capabilities`), so only `WARNING` or above
+  leaves those lines out, and an error from the browser connection can
+  still quote it. The README says so, and to keep the browser on a
+  network only the app shares, and advises `LOGGER_LEVEL=WARNING`. Never
+  claim the token guards against the app's own users, or that a log
+  level hides it
 - **`EXTRA_PACKAGES` is refused**, in one line pointing to the README's
   plugin recipe, `test/acceptance/testdata/plugin/Containerfile`, which
   the README copies word for word and `TestPluginRecipe` builds as it is.
