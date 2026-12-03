@@ -545,8 +545,8 @@ referencing==0.37.0 \
     --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
 
 # pins.txt: upstream leaves it unpinned (>=2026.11.9); built from source
-regex==2026.11.25 \
-    --hash=sha256:d3ea8d9698f13f3fd08c65f9bed0bb07bcfff80b61dfa14d86b8cc398f886588
+regex==2026.11.30 \
+    --hash=sha256:6f40525f29f780b384f85511d83c4be4ae3832ed1a5eb786cc13cf3d62a7fef4
 
 # pins.txt: upstream leaves it unpinned
 requests==2.34.2 \
