@@ -58,7 +58,8 @@
 //     its [build-system] requires, which the tool also checks Playwright's
 //     build venv meets;
 //   - python/pins.txt's build.lock pins, each one a source release's
-//     [build-system] asks for at another version moved to the newest
+//     [build-system], or a build hook the Containerfile turns on, asks
+//     for at another version moved to the newest
 //     release at least 3 days old that meets every build that asks for it;
 //   - python/files.txt: every file of the locks, once, by its sha256 and
 //     URL, which the build fetches and checks before pip reads anything;
@@ -66,7 +67,8 @@
 //     renovate.json extends, with a rule for each pin of pins.txt that
 //     upstream or a package of either lock bounds from above, as pip check
 //     reads the packages' requirements, and for each build.lock pin that
-//     a source release's [build-system] bounds, so Renovate proposes no
+//     a source release's [build-system] or build hook bounds, so Renovate
+//     proposes no
 //     version of it the build would refuse;
 //   - build/licences.json, when there is one: each python entry a
 //     package's own License-Expression, or its absence from the lock, no

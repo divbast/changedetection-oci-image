@@ -499,7 +499,7 @@ pkgconfig==1.6.0
 # builds frozenlist, propcache and yarl from source, for their own build backend
 expandvars==1.1.2
 
-# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; charset-normalizer's build hook asks for Cython below 3.4, which no bound reads
+# builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source, and charset-normalizer's and chardet's build hooks
 cython==3.2.9
 
 # builds cryptography, frostwork, hf-xet, jiter, orjson, pydantic-core, rpds-py and tokenizers from source; jiter and pydantic-core take maturin 1.16.0 or later

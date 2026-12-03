@@ -85,3 +85,22 @@ func TestReadSdist(t *testing.T) {
 		t.Errorf("ReadSdist() of a release with no PKG-INFO at its top = %v; want an error saying so", err)
 	}
 }
+
+// TestReadSdistFiles reads the files asked for, by their path below the
+// release's top, and leaves out one the release does not hold.
+func TestReadSdistFiles(t *testing.T) {
+	t.Parallel()
+	body := tarGz(t, map[string]string{
+		"charset_normalizer-3.5.3/PKG-INFO":               "Name: charset-normalizer\n",
+		"charset_normalizer-3.5.3/_build_hook/backend.py": "CYTHON_SPEC = \"Cython\"\n",
+		"charset_normalizer-3.5.3/_build_hook/pgo.py":     "",
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	t.Cleanup(srv.Close)
+	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
+	h := sha256.Sum256(body)
+	got, err := ReadSdist(t.Context(), c, File{Name: "c.tar.gz", URL: srv.URL + "/c.tar.gz", SHA256: hex.EncodeToString(h[:])}, "_build_hook/backend.py", "missing.py")
+	if err != nil || len(got.Files) != 1 || string(got.Files["_build_hook/backend.py"]) != "CYTHON_SPEC = \"Cython\"\n" {
+		t.Errorf("ReadSdist() files = %q, %v; want _build_hook/backend.py alone", got.Files, err)
+	}
+}

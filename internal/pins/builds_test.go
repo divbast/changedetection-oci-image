@@ -50,9 +50,9 @@ func TestBuildAskers(t *testing.T) {
 		{Name: "feedgen", Version: "1.0.0", FromSource: true},
 		{Name: "six", Version: "1.17.0"},
 	}
-	projects := map[string][]byte{
-		"lxml": []byte("[build-system]\nrequires = [\"Cython>=3.2.9,<3.3\", \"setuptools\"]\n"),
-		"jq":   []byte("[build-system]\nrequires = [\"cython==3.2.3\", \"setuptools>=43\", \"wheel\"]\n"),
+	projects := map[string]Sdist{
+		"lxml": {Project: []byte("[build-system]\nrequires = [\"Cython>=3.2.9,<3.3\", \"setuptools\"]\n")},
+		"jq":   {Project: []byte("[build-system]\nrequires = [\"cython==3.2.3\", \"setuptools>=43\", \"wheel\"]\n")},
 	}
 	playwright := []byte("[build-system]\nrequires = [\"setuptools==80.9.0\"]\n")
 	got, err := BuildAskers(locked, projects, pins, playwright, "1.56.0")
@@ -206,7 +206,7 @@ func TestBuildAskersComments(t *testing.T) {
 	project := "[build-system]\nbuild-backend = \"setuptools.build_meta\"\n# Remember [this]\nrequires = [\n" +
 		"     \"setuptools >= 40.8.0\",\n\n     # it won't break \"the\" ABI [again]\n" +
 		"     \"Cython >= 3.2.4\", # a trailing one\n]\n"
-	got, err := BuildAskers([]Locked{{Name: "gevent", Version: "26.9.0", FromSource: true}}, map[string][]byte{"gevent": []byte(project)}, nil, nil, "1.56.0")
+	got, err := BuildAskers([]Locked{{Name: "gevent", Version: "26.9.0", FromSource: true}}, map[string]Sdist{"gevent": {Project: []byte(project)}}, nil, nil, "1.56.0")
 	if err != nil {
 		t.Fatal(err)
 	}

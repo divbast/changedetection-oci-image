@@ -14,37 +14,45 @@ import (
 // BuildAskers returns, for each package of locked the lock builds from
 // source, and for Playwright, which the image builds from its tag at
 // version, the package as an asker whose Requires are what its
-// [build-system] requires asks of the venv it builds in: from projects,
-// each one's pyproject.toml by its normalised name, and from playwright,
-// playwright-python's. A requirement of a package pinned for that
+// [build-system] requires asks of the venv it builds in, and what a build
+// hook the Containerfile turns on asks beside it (HookRequires): from
+// sdists, each one's source release by its normalised name, and from
+// playwright, playwright-python's pyproject.toml. A requirement of a package pinned for that
 // package's build alone (# builds <package> alone) is left out: that pin
 // answers it, and SetScopeBackends and backendsMeet hold it there. What
 // is left is asked of build.lock's pins, which every build venv takes. A
 // source release with no pyproject.toml, or one with no [build-system]
 // requires, asks nothing of them. They come in the order of their
 // normalised names.
-func BuildAskers(locked []Locked, projects map[string][]byte, pins []Pin, playwright []byte, version string) ([]Locked, error) {
+func BuildAskers(locked []Locked, sdists map[string]Sdist, pins []Pin, playwright []byte, version string) ([]Locked, error) {
 	type built struct {
 		name, version string
 		project       []byte
+		hook          []string
 	}
-	all := []built{{playwrightName, version, playwright}}
+	all := []built{{playwrightName, version, playwright, nil}}
 	for _, l := range locked {
 		if l.FromSource {
-			all = append(all, built{l.Name, l.Version, projects[Normalize(l.Name)]})
+			s := sdists[Normalize(l.Name)]
+			hook, err := HookRequires(l.Name, s)
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: %w", l.Name, l.Version, err)
+			}
+			all = append(all, built{l.Name, l.Version, s.Project, hook})
 		}
 	}
 	slices.SortFunc(all, func(a, b built) int { return cmp.Compare(Normalize(a.name), Normalize(b.name)) })
 	var out []Locked
 	for _, b := range all {
-		reqs, ok := array(b.project, buildRequires)
-		if !ok {
-			continue
+		var entries []string
+		if reqs, ok := array(b.project, buildRequires); ok {
+			for _, q := range quoted.FindAllSubmatch(reqs, -1) {
+				entries = append(entries, string(q[1])+string(q[2]))
+			}
 		}
 		scope := Normalize(b.name)
 		l := Locked{Name: b.name, Version: b.version}
-		for _, q := range quoted.FindAllSubmatch(reqs, -1) {
-			entry := string(q[1]) + string(q[2])
+		for _, entry := range append(entries, b.hook...) {
 			name, _, _, err := ParseRequiresDist(entry)
 			if err != nil {
 				return nil, fmt.Errorf("%s %s's [build-system]: %w", b.name, b.version, err)

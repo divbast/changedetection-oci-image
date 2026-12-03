@@ -9,7 +9,7 @@ ast-serialize==0.13.1 \
     --hash=sha256:77a6201b69ce42e919f2fd9a559138d5410b5d8afff7c3a6b1f500b0481ff7d8 \
     --hash=sha256:9f99786e0d62082a5b121b3437f3167562133711df22128de1e9886f57f0b226
 
-# pins.txt: builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source; charset-normalizer's build hook asks for Cython below 3.4, which no bound reads
+# pins.txt: builds chardet, charset-normalizer, frozenlist, gevent, lxml, numpy, propcache, pyyaml and yarl from source, and charset-normalizer's and chardet's build hooks
 cython==3.2.9 \
     --hash=sha256:a2b0e87f6b80790c929308ca0831d686f7a180feab684fe8cd4a4380bd96aaca
 

@@ -101,15 +101,16 @@ const fetchers = 8
 //   - files.txt, every file of the locks by its sha256 and its URL, once;
 //   - renovate-bounds.json, a Renovate preset with a rule for each pin
 //     that upstream, a package of either lock, or a source release's
-//     [build-system], as BuildAskers reads it, bounds, as Bounds says,
-//     so Renovate proposes no version of it the build would refuse,
-//     Playwright's requirements among them, as PlaywrightAsker gives them,
+//     [build-system] or build hook, as BuildAskers reads them, bounds, as
+//     Bounds says, so Renovate proposes no version of it the build would
+//     refuse, Playwright's requirements among them, as PlaywrightAsker
+//     gives them,
 //     and one that holds playwright-python's tags to the range upstream's
 //     Dockerfile asks of playwright, as PlaywrightTags says;
 //   - pins.txt, with each runtime pin that Playwright's pyproject.toml
 //     asks for at another version moved, as FollowPlaywrightRequirements
-//     says, and each build.lock pin a source release's [build-system]
-//     asks for at another version moved, as FollowBuildRequirements says,
+//     says, and each build.lock pin a source release's [build-system] or
+//     build hook asks for at another version moved, as FollowBuildRequirements says,
 //     and each pin for Playwright's build alone that
 //     playwright-python's pyproject.toml asks for with == at that
 //     version, as SetScopeBackends writes it, and each pin for another
@@ -301,11 +302,7 @@ func Generate(ctx context.Context, src *Sources, root *os.Root) (out map[string]
 	// A new release of a package built from source can ask for a build
 	// backend build.lock's is not; its own pull request then moves
 	// pins.txt's pin, and build.lock is written again from it
-	sources := map[string][]byte{}
-	for name, s := range sdists {
-		sources[name] = s.Project
-	}
-	builds, err := BuildAskers(locked, sources, pins, projects[PlaywrightScope].text, playwrightVersion)
+	builds, err := BuildAskers(locked, sdists, pins, projects[PlaywrightScope].text, playwrightVersion)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -609,7 +606,7 @@ func readSdists(ctx context.Context, c *PyPI, locked []Locked) (map[string]Sdist
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			got[i], errs[i] = ReadSdist(ctx, c, l.Files[0])
+			got[i], errs[i] = ReadSdist(ctx, c, l.Files[0], HookFiles(l.Name)...)
 		})
 	}
 	wg.Wait()

@@ -233,16 +233,21 @@ the same machine.
 - **Every source release's `[build-system]` bounds build.lock.** The
   tool reads the `pyproject.toml` of each source release the lock takes,
   from the archive, checked by its sha256 and never run, and
-  Playwright's, from its tag, and `renovate-bounds.json` holds each build.lock pin to what they
-  ask of it (`BuildAskers`), leaving out what a build alone pins for
-  itself. When a package's pull request moves it to a release that asks
+  Playwright's, from its tag, and `renovate-bounds.json` holds each
+  build.lock pin to what they ask of it (`BuildAskers`), leaving out what
+  a build alone pins for itself. The build hooks the Containerfile turns
+  on count too (`HookRequires`): charset-normalizer's `CYTHON_SPEC`, from
+  its `_build_hook/backend.py`, the string for wheels that are not abi3,
+  and chardet's custom and mypyc hatch hooks' `dependencies`. A hook file
+  missing, or written in a form the tool does not read, fails the run,
+  naming it: the tool never reads such a hook as asking for nothing. When a package's pull request moves it to a release that asks
   for a backend build.lock's pin is not, its post-upgrade run
   (`FollowBuildRequirements`) moves that pin to the newest final release
   that meets every build and backend that asks for it, is not yanked, and
   was uploaded at least 3 days ago, and writes build.lock again; with none
-  old enough, it fails, as above. What a build backend's hook asks for
-  while it runs, as charset-normalizer's for Cython, is in no
-  `pyproject.toml`: the build's `--check-build-dependencies` alone holds it
+  old enough, it fails, as above. A new hook the Containerfile turns on
+  goes into `buildHooks`, or no bound reads it: the build's
+  `--check-build-dependencies` alone then holds it
 - **Nothing resolves dependencies.** Every package is named in the locks,
   and the build's `pip check` fails on one that is not
 

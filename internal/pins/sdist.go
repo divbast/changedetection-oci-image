@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -26,18 +27,21 @@ const maxSdist = 512 << 20
 
 // Sdist is what ReadSdist reads from a source release: the
 // pyproject.toml at its top, or nil when it has none, and its PKG-INFO,
-// the metadata the wheel built from it carries; and where they are from.
+// the metadata the wheel built from it carries; the other files asked
+// for, by their path below its top; and where they are from.
 type Sdist struct {
 	Project, Metadata []byte
+	Files             map[string][]byte
 	Where             string
 }
 
 // ReadSdist fetches f, a source release the lock takes, checks it against
-// its sha256, and returns the pyproject.toml and PKG-INFO at its top.
-// Only the archive is read: nothing in it runs. One with no PKG-INFO at
-// its top is an error.
-func ReadSdist(ctx context.Context, c *PyPI, f File) (Sdist, error) {
-	out := Sdist{Where: f.URL}
+// its sha256, and returns the pyproject.toml and PKG-INFO at its top, and
+// each of files, by its path below the top, that it holds. Only the
+// archive is read: nothing in it runs. One with no PKG-INFO at its top is
+// an error.
+func ReadSdist(ctx context.Context, c *PyPI, f File, files ...string) (Sdist, error) {
+	out := Sdist{Where: f.URL, Files: map[string][]byte{}}
 	if !strings.HasSuffix(f.Name, ".tar.gz") {
 		return out, fmt.Errorf("%s is no .tar.gz source release, whose pyproject.toml this tool reads", f.Name)
 	}
@@ -61,9 +65,13 @@ func ReadSdist(ctx context.Context, c *PyPI, f File) (Sdist, error) {
 		if nextErr != nil {
 			return out, fmt.Errorf("%s: %w", f.Name, nextErr)
 		}
-		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one
-		base := path.Base(h.Name)
-		if h.Typeflag != tar.TypeReg || (base != "pyproject.toml" && base != "PKG-INFO") || strings.Count(path.Clean(h.Name), "/") != 1 {
+		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one, and
+		// <top>/<file> for each of files
+		clean := path.Clean(h.Name)
+		_, below, _ := strings.Cut(clean, "/")
+		base := path.Base(clean)
+		top := strings.Count(clean, "/") == 1 && (base == "pyproject.toml" || base == "PKG-INFO")
+		if h.Typeflag != tar.TypeReg || (!top && !slices.Contains(files, below)) {
 			continue
 		}
 		text, readErr := io.ReadAll(io.LimitReader(tr, maxProject+1))
@@ -73,9 +81,12 @@ func ReadSdist(ctx context.Context, c *PyPI, f File) (Sdist, error) {
 		if len(text) > maxProject {
 			return out, fmt.Errorf("%s's %s is more than %d bytes", f.Name, base, maxProject)
 		}
-		if base == "pyproject.toml" {
+		switch {
+		case !top:
+			out.Files[below] = text
+		case base == "pyproject.toml":
 			out.Project = text
-		} else {
+		default:
 			out.Metadata = text
 		}
 	}
