@@ -25,9 +25,10 @@ type upstreamPlan struct {
 	moves map[int]Requirement
 	// adds are upstream's requirements no pin is for.
 	adds []Requirement
-	// pinnedUp are the pins, by index, for a package upstream now pins
-	// with ==, whose pin stands; gone, those for a package upstream no
-	// longer names.
+	// pinnedUp are the pins, by index, of any kind but a build backend,
+	// for a package upstream now pins with ==, whose pin stands; gone, the
+	// "upstream leaves it unpinned" pins of a package upstream no longer
+	// names.
 	pinnedUp, gone []int
 }
 
@@ -41,10 +42,9 @@ func (p *upstreamPlan) empty() bool {
 // upstream's requirement, each pin that no longer meets it, each package
 // upstream leaves unpinned that no pin is for, and each such pin of a
 // package upstream now pins with ==, or no longer names. A "needed by" pin
-// of a package upstream now names unpinned takes upstream's comment. A
-// build backend is never read, nor a "needed by" pin of a package
-// upstream does not name, nor one upstream pins with ==, which Merge
-// refuses.
+// of a package upstream now names unpinned takes upstream's comment, and
+// one of a package upstream now pins with == goes. A build backend is
+// never read, nor a "needed by" pin of a package upstream does not name.
 func planUpstream(pins []Pin, reqs []Requirement) (upstreamPlan, error) {
 	plan := upstreamPlan{comments: map[int]string{}, moves: map[int]Requirement{}}
 	byName := map[string]int{}
@@ -59,7 +59,7 @@ func planUpstream(pins []Pin, reqs []Requirement) (upstreamPlan, error) {
 		named[key] = true
 		i, pinned := byName[key]
 		if _, up := r.Pinned(); up {
-			if pinned && pins[i].Kind == KindUnpinned {
+			if pinned {
 				plan.pinnedUp = append(plan.pinnedUp, i)
 			}
 			continue
@@ -100,57 +100,50 @@ func planUpstream(pins []Pin, reqs []Requirement) (upstreamPlan, error) {
 //     one that still meets it stays;
 //   - a package upstream now leaves unpinned that no pin is for is pinned
 //     at the newest release that meets upstream, under that comment, in
-//     the order of the runtime pins' names, and so is each package it
-//     needs that pins.txt and upstream's list leave out, under a "needed
-//     by" comment, and each package those need, in turn;
-//   - the pin of a package upstream now pins with ==, or no longer names,
-//     goes, unless a package of the lock still requires it: then it stays,
-//     at its version, as one that package needs.
+//     the order of the runtime pins' names;
+//   - the pin of a package upstream now pins with ==, of any kind but a
+//     build backend, goes: upstream's pin stands;
+//   - the pin of a package upstream no longer names goes, unless a package
+//     of the lock still requires it: then it stays, at its version, as one
+//     that package needs.
 //
-// Each release it takes meets what upstream and every package of the lock
-// ask of it, is final, is not yanked, and was uploaded at least ReleaseAge
-// ago. With none, or none old enough, it fails, naming the package and
-// why, so that pull request stays red; once a release is old enough, it
-// passes when it runs again. A package it would add that has C code to
-// build from source is refused, naming it: its build backends are a
-// person's to pin. A build backend's pin is never touched, nor is a
-// "needed by" pin's version, but where upstream's list now names it.
-// pinsTxt as it is, and no note, when it follows reqs already; PyPI is
-// asked nothing when only comments change.
+// Then it settles the lock, as pip check reads it (no extra but those
+// asked for, CPython on Linux, either architecture): each requirement of
+// each locked release that nothing pins is pinned under a "needed by"
+// comment, and each pin a requirement no longer meets moves, until a round
+// changes nothing; a new "needed by" pin nothing requires once it settles
+// is left out. Each release it takes meets upstream and every package of
+// the lock that asks for it, is final, is not yanked, and was uploaded at
+// least ReleaseAge ago. With none, none old enough, a requirement that
+// upstream's own == pin does not meet, or no settled lock within
+// settleRounds, it fails, naming the packages and why, so that pull
+// request stays red; once a release is old enough, it passes when it runs
+// again. A package it would add that has C code to build from source is
+// refused, naming it: its build backends are a person's to pin. A build
+// backend's pin is never touched. pinsTxt as it is, and no note, when it
+// follows reqs already; PyPI is asked nothing when only comments change.
 func FollowUpstreamRequirements(ctx context.Context, c *PyPI, pinsTxt []byte, pins []Pin, reqs []Requirement, envs []MarkerEnv) (out []byte, notes []string, err error) {
 	plan, err := planUpstream(pins, reqs)
 	if err != nil || plan.empty() {
 		return pinsTxt, nil, err
 	}
 	edits := map[int]pinEdit{}
-	for i, note := range plan.comments {
-		edits[i] = pinEdit{comment: note}
-		if _, moving := plan.moves[i]; !moving {
-			notes = append(notes, fmt.Sprintf("upstream now asks for %s, so pins.txt line %d says %q, and %s %s still meets it",
-				strings.TrimPrefix(note, KindUnpinned), pins[i].Line-1, note, pins[i].Name, pins[i].Version))
+	if len(plan.moves) == 0 && len(plan.adds) == 0 && len(plan.pinnedUp) == 0 && len(plan.gone) == 0 {
+		for i, note := range plan.comments {
+			edits[i] = pinEdit{comment: note}
+			notes = append(notes, commentNote(&pins[i], note, ""))
 		}
-	}
-	for _, i := range plan.pinnedUp {
-		edits[i] = pinEdit{drop: true}
-		notes = append(notes, fmt.Sprintf("upstream now pins %s with ==, which stands, so pins.txt's pin on line %d goes", pins[i].Name, pins[i].Line))
-	}
-	var added []Pin
-	if len(plan.moves) > 0 || len(plan.adds) > 0 || len(plan.gone) > 0 {
-		f := upstreamFollower{c: c, pins: pins, reqs: reqs, envs: envs, plan: &plan}
-		if lockErr := f.lock(ctx); lockErr != nil {
-			return nil, nil, lockErr
-		}
-		goneNotes := f.leave(edits)
-		moveNotes, moveErr := f.move(ctx, edits)
-		if moveErr != nil {
-			return nil, nil, moveErr
-		}
-		var addNotes []string
-		if added, addNotes, err = f.add(ctx); err != nil {
+		if out, err = editPins(pinsTxt, pins, edits, nil); err != nil {
 			return nil, nil, err
 		}
-		notes = slices.Concat(notes, goneNotes, moveNotes, addNotes)
+		slices.Sort(notes)
+		return out, notes, nil
 	}
+	s := newSettler(c, pins, reqs, envs)
+	if settleErr := s.settle(ctx); settleErr != nil {
+		return nil, nil, settleErr
+	}
+	added, notes := s.changes(&plan, edits)
 	if out, err = editPins(pinsTxt, pins, edits, added); err != nil {
 		return nil, nil, err
 	}
@@ -158,199 +151,294 @@ func FollowUpstreamRequirements(ctx context.Context, c *PyPI, pinsTxt []byte, pi
 	return out, notes, nil
 }
 
-// upstreamFollower is what FollowUpstreamRequirements reads once PyPI is
-// asked: the lock as pins.txt stands, and what each package of it asks.
-type upstreamFollower struct {
-	c      *PyPI
-	pins   []Pin
-	reqs   []Requirement
-	envs   []MarkerEnv
-	plan   *upstreamPlan
-	locked []Locked
-	// kept is the lock without the packages whose pins go.
-	kept []Locked
+// settleRounds bounds the rounds settle takes: each one pins what the
+// round before took in, and a lock that has not settled by then is
+// moving in a circle.
+const settleRounds = 10
+
+// upEntry is one package of the runtime lock as settle reads it.
+type upEntry struct {
+	key, name, version string
+	// fixed is a package upstream pins with ==, which never moves.
+	fixed bool
+	// pin is the index of its pins.txt pin, or -1 for none.
+	pin int
+	// req is upstream's requirement of a package it leaves unpinned.
+	req *Requirement
+	// optional is a pin that stays only while the lock requires it: one
+	// of a package upstream no longer names, or a new "needed by" pin.
+	optional bool
+	// from is its version in pins.txt, "" for a new pin; why is what moved
+	// or added it.
+	from, why string
 }
 
-// lock reads the lock pins.txt gives as it stands: upstream's own pins,
-// and every runtime pin at its version, those that go included, and none
-// for a package to be added.
-func (f *upstreamFollower) lock(ctx context.Context) error {
-	var current []Pinned
-	upstream := map[string]bool{}
-	for _, r := range f.reqs {
+// settler is the state of FollowUpstreamRequirements's settle.
+type settler struct {
+	c       *PyPI
+	pins    []Pin
+	reqs    []Requirement
+	envs    []MarkerEnv
+	entries map[string]*upEntry
+	cache   map[string]Locked
+}
+
+// newSettler reads the lock pins and reqs give, before any move: each of
+// upstream's requirements at upstream's pin, pins.txt's, or none yet, and
+// each other runtime pin of pins.txt.
+func newSettler(c *PyPI, pins []Pin, reqs []Requirement, envs []MarkerEnv) *settler {
+	s := &settler{c: c, pins: pins, reqs: reqs, envs: envs, entries: map[string]*upEntry{}, cache: map[string]Locked{}}
+	pinOf := map[string]int{}
+	for i, p := range pins {
+		if p.Kind != KindBuild {
+			pinOf[Normalize(p.Name)] = i
+		}
+	}
+	for i := range reqs {
+		r := &reqs[i]
+		key := Normalize(r.Name)
+		e := &upEntry{key: key, name: key, pin: -1}
+		if j, ok := pinOf[key]; ok {
+			e.pin, e.name, e.version, e.from = j, pins[j].Name, pins[j].Version, pins[j].Version
+		}
 		if v, ok := r.Pinned(); ok {
-			upstream[Normalize(r.Name)] = true
-			current = append(current, Pinned{Name: r.Name, Version: v, Upstream: true})
+			e.fixed, e.version = true, v
+		} else {
+			e.req = r
 		}
+		s.entries[key] = e
 	}
-	for _, p := range f.pins {
-		if p.Kind != KindBuild && !upstream[Normalize(p.Name)] {
-			current = append(current, Pinned{Name: p.Name, Version: p.Version})
+	for i, p := range pins {
+		key := Normalize(p.Name)
+		if p.Kind == KindBuild || s.entries[key] != nil {
+			continue
 		}
+		s.entries[key] = &upEntry{key: key, name: p.Name, version: p.Version, from: p.Version, pin: i, optional: p.Kind == KindUnpinned}
 	}
-	var err error
-	f.locked, err = choose(ctx, f.c, current, ChooseFiles)
-	return err
+	return s
 }
 
-// leave decides each pin of a package upstream no longer names: it goes,
-// unless a package of the lock that stays requires it, when it stays as
-// one that package needs. It records each in edits, keeps f.kept, and
-// returns a note for each.
-func (f *upstreamFollower) leave(edits map[int]pinEdit) []string {
-	going := map[string]int{}
-	for _, i := range f.plan.gone {
-		going[Normalize(f.pins[i].Name)] = i
+// sorted is the entries, in the order of their names.
+func (s *settler) sorted() []*upEntry {
+	out := make([]*upEntry, 0, len(s.entries))
+	for _, k := range slices.Sorted(maps.Keys(s.entries)) {
+		out = append(out, s.entries[k])
 	}
-	needed := map[string][]Locked{}
+	return out
+}
+
+// lock fetches the release of each entry with a version that is not yet
+// fetched, a few at once, and refuses a new pin whose release builds from
+// source.
+func (s *settler) lock(ctx context.Context) error {
+	var need []Pinned
+	for _, e := range s.sorted() {
+		if _, ok := s.cache[e.name+"@"+e.version]; e.version != "" && !ok {
+			need = append(need, Pinned{Name: e.name, Version: e.version, Upstream: e.fixed})
+		}
+	}
+	got, err := choose(ctx, s.c, need, ChooseFiles)
+	if err != nil {
+		return err
+	}
+	for _, l := range got {
+		s.cache[l.Name+"@"+l.Version] = l
+	}
+	for _, e := range s.sorted() {
+		if l := s.cache[e.name+"@"+e.version]; e.pin < 0 && !e.fixed && l.FromSource {
+			return fmt.Errorf("%s: %s %s has C code to build from source, so this tool does not pin it: "+
+				"pin it in pins.txt, with the build backends it needs, and run this again", e.why, e.name, e.version)
+		}
+	}
+	return nil
+}
+
+// active is the lock as it stands: every entry with a version that is
+// not optional, and each optional one a package of it requires, in turn.
+func (s *settler) active() ([]*upEntry, []Locked) {
+	in := map[string]bool{}
+	for _, e := range s.entries {
+		if e.version != "" && !e.optional {
+			in[e.key] = true
+		}
+	}
 	for grew := true; grew; {
 		grew = false
-		var stay []Locked
-		for _, l := range f.locked {
-			if _, ok := going[Normalize(l.Name)]; !ok {
-				stay = append(stay, l)
+		var locked []Locked
+		for _, e := range s.sorted() {
+			if in[e.key] {
+				locked = append(locked, s.cache[e.name+"@"+e.version])
 			}
 		}
-		for _, key := range slices.Sorted(maps.Keys(going)) {
-			if by := requirers(stay, f.reqs, key, f.envs); len(by) > 0 {
-				needed[key] = by
-				delete(going, key)
-				grew = true
+		for _, e := range s.sorted() {
+			if !in[e.key] && e.version != "" && len(requirers(locked, s.reqs, e.key, s.envs)) > 0 {
+				in[e.key], grew = true, true
 			}
 		}
 	}
-	notes := make([]string, 0, len(needed)+len(going))
-	for key, by := range needed {
-		i := slices.IndexFunc(f.pins, func(p Pin) bool { return p.Kind == KindUnpinned && Normalize(p.Name) == key })
-		note := neededNote(by)
-		edits[i] = pinEdit{comment: note}
-		notes = append(notes, fmt.Sprintf("upstream's list no longer names %s, and %s: pins.txt line %d says %q",
-			f.pins[i].Name, requireText(by), f.pins[i].Line-1, note))
-	}
-	for _, i := range going {
-		edits[i] = pinEdit{drop: true}
-		notes = append(notes, fmt.Sprintf("upstream's list no longer names %s, and nothing in the lock requires it: pins.txt's pin on line %d goes",
-			f.pins[i].Name, f.pins[i].Line))
-	}
-	for _, l := range f.locked {
-		if _, ok := going[Normalize(l.Name)]; !ok {
-			f.kept = append(f.kept, l)
-		}
-	}
-	return notes
-}
-
-// move moves each pin that no longer meets upstream to the newest
-// release that meets upstream and every package of the lock that asks
-// for it, records each in edits, and returns a note for each.
-func (f *upstreamFollower) move(ctx context.Context, edits map[int]pinEdit) ([]string, error) {
-	asks, err := f.asks(f.kept)
-	if err != nil {
-		return nil, err
-	}
-	var notes []string
-	for _, i := range slices.Sorted(maps.Keys(f.plan.moves)) {
-		r, p := f.plan.moves[i], f.pins[i]
-		version, err := newestMeeting(ctx, f.c, p.Name, specsFor(r.Specifier, asks[Normalize(p.Name)]))
-		if err != nil {
-			return nil, fmt.Errorf("upstream now asks for %s, and pins.txt line %d pins %s %s, which does not meet it: %w", r, p.Line, p.Name, p.Version, err)
-		}
-		e := edits[i]
-		e.version = version
-		edits[i] = e
-		notes = append(notes, fmt.Sprintf("upstream now asks for %s, so pins.txt line %d says so, and line %d moves %s from %s to %s, "+
-			"the newest release that meets it and is at least 3 days old", r, p.Line-1, p.Line, p.Name, p.Version, version))
-	}
-	return notes, nil
-}
-
-// add pins each package upstream now leaves unpinned that no pin is for,
-// and then each package one of those needs that pins.txt and upstream's
-// list leave out, until none is left; and returns the new pins, and a
-// note for each.
-func (f *upstreamFollower) add(ctx context.Context) ([]Pin, []string, error) {
-	if len(f.plan.adds) == 0 {
-		return nil, nil, nil
-	}
-	have := map[string]bool{}
-	for _, l := range f.kept {
-		have[Normalize(l.Name)] = true
-	}
-	for _, r := range f.reqs {
-		have[Normalize(r.Name)] = true
-	}
-	all := slices.Clone(f.kept)
 	var (
-		out   []Pin
-		notes []string
-		fresh []Locked
+		entries []*upEntry
+		locked  []Locked
 	)
-	pin := func(name, want, why string, asks []ask) error {
-		version, err := newestMeeting(ctx, f.c, name, specsFor(want, asks))
-		if err != nil {
-			return fmt.Errorf("%s: %w", why, err)
-		}
-		l, err := ChooseFiles(ctx, f.c, Pinned{Name: name, Version: version})
-		if err != nil {
-			return fmt.Errorf("%s: %w", why, err)
-		}
-		if l.FromSource {
-			return fmt.Errorf("%s: %s %s has C code to build from source, so this tool does not pin it: "+
-				"pin it in pins.txt, with the build backends it needs, and run this again", why, name, version)
-		}
-		have[Normalize(name)] = true
-		all = append(all, l)
-		fresh = append(fresh, l)
-		return nil
-	}
-	asks, err := f.asks(all)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, r := range f.plan.adds {
-		if pinErr := pin(r.Name, r.Specifier, "upstream now asks for "+r.String()+", which pins.txt does not pin", asks[Normalize(r.Name)]); pinErr != nil {
-			return nil, nil, pinErr
-		}
-		l := all[len(all)-1]
-		out = append(out, Pin{Name: Normalize(r.Name), Version: l.Version, Kind: KindUnpinned, Note: KindUnpinned + r.String()})
-		notes = append(notes, fmt.Sprintf("upstream now asks for %s, so pins.txt pins %s %s, the newest release that meets it and is at least 3 days old",
-			r, r.Name, l.Version))
-	}
-	// Each package a new pin needs that nothing pins, in turn
-	for len(fresh) > 0 {
-		from := fresh
-		fresh = nil
-		if asks, err = f.asks(all); err != nil {
-			return nil, nil, err
-		}
-		for _, key := range missing(from, f.reqs, all, have, f.envs) {
-			by := requirers(from, f.reqs, key, f.envs)
-			why := requireText(by) + ", which pins.txt and upstream's list leave out"
-			if pinErr := pin(key, "", why, asks[key]); pinErr != nil {
-				return nil, nil, pinErr
-			}
-			l := all[len(all)-1]
-			out = append(out, Pin{Name: key, Version: l.Version, Kind: KindNeeded})
-			notes = append(notes, fmt.Sprintf("%s, so pins.txt pins %s %s, the newest release that meets every package that asks for it and is at least 3 days old",
-				why, key, l.Version))
+	for _, e := range s.sorted() {
+		if in[e.key] {
+			entries = append(entries, e)
+			locked = append(locked, s.cache[e.name+"@"+e.version])
 		}
 	}
-	for i := range out {
-		if out[i].Kind == KindNeeded {
-			out[i].Note = neededNote(requirers(all, f.reqs, out[i].Name, f.envs))
-		}
-	}
-	return out, notes, nil
+	return entries, locked
 }
 
-// asks is what each package of pkgs asks of each it requires, with the
-// extras upstream and pkgs ask of it.
-func (f *upstreamFollower) asks(pkgs []Locked) (map[string][]ask, error) {
-	extras, err := Extras(f.reqs, pkgs, f.envs)
-	if err != nil {
-		return nil, err
+// settle moves and adds pins until the lock meets every requirement of
+// every release in it and upstream's list, or fails, naming why.
+func (s *settler) settle(ctx context.Context) error {
+	var moving []string
+	for round := 0; ; round++ {
+		if round == settleRounds {
+			return fmt.Errorf("the lock does not settle in %d rounds: %s still move, each to meet another; pin them in pins.txt", settleRounds, strings.Join(moving, ", "))
+		}
+		if err := s.lock(ctx); err != nil {
+			return err
+		}
+		entries, locked := s.active()
+		extras, err := Extras(s.reqs, locked, s.envs)
+		if err != nil {
+			return err
+		}
+		asks, err := asked(locked, s.envs, extras)
+		if err != nil {
+			return err
+		}
+		moving = nil
+		// upstream's new packages, at the newest release that meets it
+		for _, e := range s.sorted() {
+			if e.version != "" {
+				continue
+			}
+			e.why = "upstream now asks for " + e.req.String() + ", which pins.txt does not pin"
+			if e.version, err = newestMeeting(ctx, s.c, e.name, specsFor(e.req.Specifier, asks[e.key])); err != nil {
+				return fmt.Errorf("%s: %w", e.why, err)
+			}
+			moving = append(moving, e.key)
+		}
+		// each pin a requirement no longer meets
+		for _, e := range entries {
+			var unmet []string
+			if e.req != nil && e.req.Specifier != "" {
+				if ok, serr := Satisfies(e.version, e.req.Specifier); serr != nil || !ok {
+					unmet = append(unmet, "upstream now asks for "+e.req.String())
+				}
+			}
+			for _, a := range asks[e.key] {
+				if ok, serr := Satisfies(e.version, a.spec); serr != nil || !ok {
+					unmet = append(unmet, a.who()+" requires "+e.key+a.spec)
+				}
+			}
+			if len(unmet) == 0 {
+				continue
+			}
+			why := strings.Join(unmet, "; ")
+			if e.fixed {
+				return fmt.Errorf("upstream pins %s==%s, and %s: upstream's pin stands, so the lock cannot meet both", e.key, e.version, why)
+			}
+			want := ""
+			if e.req != nil {
+				want = e.req.Specifier
+			}
+			v, moveErr := newestMeeting(ctx, s.c, e.name, specsFor(want, asks[e.key]))
+			if moveErr != nil {
+				return fmt.Errorf("%s, and pins.txt pins %s %s: %w", why, e.name, e.version, moveErr)
+			}
+			e.version, e.why = v, why
+			moving = append(moving, e.key)
+		}
+		// each requirement nothing pins
+		for i, e := range entries {
+			for _, entry := range locked[i].Requires {
+				name, _, _, perr := ParseRequiresDist(entry)
+				key := Normalize(name)
+				if perr != nil || s.entries[key] != nil || !requires(&locked[i], key, s.envs, extras[e.key]) {
+					continue
+				}
+				n := &upEntry{key: key, name: key, pin: -1, optional: true, why: locked[i].Name + " " + locked[i].Version + " requires " + key}
+				if n.version, err = newestMeeting(ctx, s.c, key, specsFor("", asks[key])); err != nil {
+					return fmt.Errorf("%s, which pins.txt and upstream's list leave out: %w", n.why, err)
+				}
+				s.entries[key] = n
+				moving = append(moving, key)
+			}
+		}
+		if len(moving) == 0 {
+			return nil
+		}
 	}
-	return asked(pkgs, f.envs, extras)
+}
+
+// changes records in edits each change settle made to a pins.txt pin,
+// and returns the new pins and a note for each change.
+func (s *settler) changes(plan *upstreamPlan, edits map[int]pinEdit) (added []Pin, notes []string) {
+	entries, locked := s.active()
+	in := map[string]bool{}
+	for _, e := range entries {
+		in[e.key] = true
+	}
+	for _, e := range s.sorted() {
+		if e.pin < 0 {
+			switch {
+			case e.fixed || !in[e.key]:
+			case e.req != nil:
+				added = append(added, Pin{Name: e.key, Version: e.version, Kind: KindUnpinned, Note: KindUnpinned + e.req.String()})
+				notes = append(notes, fmt.Sprintf("upstream now asks for %s, so pins.txt pins %s %s, the newest release that meets it and every package that asks for it, and is at least 3 days old",
+					e.req, e.key, e.version))
+			default:
+				by := requirers(locked, s.reqs, e.key, s.envs)
+				added = append(added, Pin{Name: e.key, Version: e.version, Kind: KindNeeded, Note: neededNote(by)})
+				notes = append(notes, fmt.Sprintf("%s, which pins.txt and upstream's list leave out, so pins.txt pins %s %s, "+
+					"the newest release that meets every package that asks for it and is at least 3 days old", requireText(by), e.key, e.version))
+			}
+			continue
+		}
+		p := &s.pins[e.pin]
+		switch {
+		case e.fixed:
+			edits[e.pin] = pinEdit{drop: true}
+			notes = append(notes, fmt.Sprintf("upstream now pins %s==%s, which stands, so pins.txt's pin on line %d goes", e.key, e.version, p.Line))
+			continue
+		case e.optional && !in[e.key]:
+			edits[e.pin] = pinEdit{drop: true}
+			notes = append(notes, fmt.Sprintf("upstream's list no longer names %s, and nothing in the lock requires it: pins.txt's pin on line %d goes", p.Name, p.Line))
+			continue
+		}
+		edit := pinEdit{}
+		if note, ok := plan.comments[e.pin]; ok && e.req != nil {
+			edit.comment = note
+			notes = append(notes, commentNote(p, note, e.version))
+		}
+		if e.optional && p.Kind == KindUnpinned {
+			by := requirers(locked, s.reqs, e.key, s.envs)
+			edit.comment = neededNote(by)
+			notes = append(notes, fmt.Sprintf("upstream's list no longer names %s, and %s: pins.txt line %d says %q", p.Name, requireText(by), p.Line-1, edit.comment))
+		}
+		if e.version != e.from {
+			edit.version = e.version
+			notes = append(notes, fmt.Sprintf("%s, so pins.txt line %d moves %s from %s to %s, "+
+				"the newest release that meets every package that asks for it and is at least 3 days old", e.why, p.Line, p.Name, e.from, e.version))
+		}
+		if edit != (pinEdit{}) {
+			edits[e.pin] = edit
+		}
+	}
+	return added, notes
+}
+
+// commentNote is the note for p's comment, now note, with the version
+// the pin settles at: the version stays, or moves, as another note says.
+func commentNote(p *Pin, note, version string) string {
+	still := ""
+	if version == "" || version == p.Version {
+		still = fmt.Sprintf(", and %s %s still meets it", p.Name, p.Version)
+	}
+	return fmt.Sprintf("upstream now asks for %s, so pins.txt line %d says %q%s", strings.TrimPrefix(note, KindUnpinned), p.Line-1, note, still)
 }
 
 // specsFor is want, when it is not "", and every specifier of asks.
@@ -395,29 +483,6 @@ func requirers(pkgs []Locked, reqs []Requirement, key string, envs []MarkerEnv) 
 	}
 	slices.SortFunc(by, func(a, b Locked) int { return cmp.Compare(Normalize(a.Name), Normalize(b.Name)) })
 	return by
-}
-
-// missing are the packages, by normalised name and in order, that a
-// package of from requires and have does not hold.
-func missing(from []Locked, reqs []Requirement, all []Locked, have map[string]bool, envs []MarkerEnv) []string {
-	extras, err := Extras(reqs, all, envs)
-	if err != nil {
-		extras = nil
-	}
-	seen := map[string]bool{}
-	for i := range from {
-		for _, entry := range from[i].Requires {
-			name, _, _, perr := ParseRequiresDist(entry)
-			key := Normalize(name)
-			if perr != nil || have[key] || seen[key] {
-				continue
-			}
-			if requires(&from[i], key, envs, extras[Normalize(from[i].Name)]) {
-				seen[key] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
 }
 
 // requireText is "a 1.0 requires it", or "a 1.0, b 2.0 require it".
@@ -520,6 +585,10 @@ func editPins(pinsTxt []byte, pins []Pin, edits map[int]pinEdit, added []Pin) ([
 		if i < len(lines)-1 {
 			b.WriteString("\n")
 		}
+	}
+	// A pin added after the last line, when no newline ends it
+	for _, l := range before[len(lines)] {
+		b.WriteString("\n" + l)
 	}
 	return b.Bytes(), nil
 }

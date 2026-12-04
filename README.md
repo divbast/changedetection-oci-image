@@ -743,7 +743,9 @@ publish itself:
   follow its new requirements, then the Python locks from it: each pin
   whose range upstream changed says the new range, and moves, when it is
   outside it, to the newest release in it; a package upstream adds is
-  pinned, with what it needs; a package upstream drops goes. Each release
+  pinned; a package upstream drops, or now pins itself, goes; and every
+  package the lock's releases require is pinned, and every pin they need
+  newer moved, until nothing changes. Each release
   it takes is at least three days old and not yanked; while none is, the
   pull request stays red, and goes green once Renovate runs again. A new
   package with C code to build, or one whose licence its metadata does

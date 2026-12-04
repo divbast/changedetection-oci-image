@@ -56,10 +56,12 @@
 //   - python/pins.txt, without -check, to follow upstream's requirements:
 //     each "upstream leaves it unpinned" comment says what upstream now
 //     asks for; a pin outside it moves to the newest release in it at
-//     least 3 days old; a package upstream adds is pinned, with each
-//     package it needs that nothing pins; and the pin of one upstream no
-//     longer names, or now pins with ==, goes, unless the lock still
-//     needs it. With -check, a pins.txt behind upstream's list fails;
+//     least 3 days old; a package upstream adds is pinned; the pin of one
+//     upstream now pins with == goes, and of one it no longer names,
+//     unless the lock still needs it; then each package the lock's
+//     releases require is pinned, and each pin they need newer moved,
+//     until nothing changes. With -check, a pins.txt behind upstream's
+//     list fails;
 //   - python/pins.txt's pins for Playwright's build alone, each set to
 //     the version playwright-python's pyproject.toml asks for with == in
 //     its [build-system] requires, which the tool also checks Playwright's

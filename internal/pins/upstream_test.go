@@ -69,7 +69,7 @@ func upstreamPyPI(t *testing.T, releases map[string]map[string]release) (*PyPI, 
 // upstreamReleases is the test's PyPI: inscriptis, whose 2.7.8 is a day
 // old; regex; flask, which requires blinker; defusedxml, whose newest
 // release is yanked; xlsx-reader, which requires et-xmlfile, itself new
-// to the lock; and blinker.
+// to the lock; blinker; and werkzeug.
 func upstreamReleases() map[string]map[string]release {
 	old := 90 * day
 	return map[string]map[string]release{
@@ -80,6 +80,7 @@ func upstreamReleases() map[string]map[string]release {
 		"defusedxml":  {"0.7.1": {age: old}, "0.8.0": {age: 10 * day, yanked: true}},
 		"xlsx-reader": {"1.0.0": {age: old, requires: []string{"et-xmlfile>=2", `pywin32; sys_platform == "win32"`}}},
 		"et-xmlfile":  {"2.0.0": {age: old}, "2.1.0": {age: 10 * day}, "3.0.0": {age: 5 * day}},
+		"werkzeug":    {"3.0.0": {age: old}, "3.0.1": {age: old}},
 	}
 }
 
@@ -102,10 +103,13 @@ setuptools==82.0.1
 // written for.
 const upstreamList = "flask==3.1.3\nblinker\ninscriptis>=2.7.6,<2.7.7\nregex>=2026.11.9\n"
 
-// followUpstream runs FollowUpstreamRequirements on upstreamPins and list.
-func followUpstream(t *testing.T, c *PyPI, list string) (out string, notes []string, err error) {
+// followUpstream runs FollowUpstreamRequirements on pinsTxt and list,
+// against the test's PyPI, c, serving releases. What it writes must be a
+// pins.txt Merge takes, and that pip check would take: every requirement
+// of every release it locks, on CPython on Linux and either architecture,
+// with the extras asked of it, met by the release locked.
+func followUpstream(t *testing.T, c *PyPI, releases map[string]map[string]release, pinsTxt, list string) (out string, notes []string, err error) {
 	t.Helper()
-	pinsTxt := upstreamPins
 	pins, err := ParsePins(strings.NewReader(pinsTxt))
 	if err != nil {
 		t.Fatal(err)
@@ -114,19 +118,62 @@ func followUpstream(t *testing.T, c *PyPI, list string) (out string, notes []str
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, notes, err := FollowUpstreamRequirements(t.Context(), c, []byte(pinsTxt), pins, reqs, DistEnvs("3.15.2"))
-	if err == nil {
-		// What it writes, Merge takes: pins.txt follows upstream's list
-		pins, err = ParsePins(strings.NewReader(string(got)))
-		if err != nil {
-			t.Fatalf("FollowUpstreamRequirements() wrote a pins.txt ParsePins refuses: %v\n%s", err, got)
-		}
-		if _, err = Merge(reqs, pins); err != nil {
-			t.Fatalf("FollowUpstreamRequirements() wrote a pins.txt Merge refuses: %v\n%s", err, got)
+	envs := DistEnvs("3.15.2")
+	got, notes, err := FollowUpstreamRequirements(t.Context(), c, []byte(pinsTxt), pins, reqs, envs)
+	if err != nil {
+		return string(got), notes, err
+	}
+	if pins, err = ParsePins(strings.NewReader(string(got))); err != nil {
+		t.Fatalf("FollowUpstreamRequirements() wrote a pins.txt ParsePins refuses: %v\n%s", err, got)
+	}
+	runtime, err := Merge(reqs, pins)
+	if err != nil {
+		t.Fatalf("FollowUpstreamRequirements() wrote a pins.txt Merge refuses: %v\n%s", err, got)
+	}
+	var locked []Locked
+	have := map[string]string{}
+	for _, p := range runtime {
+		key := Normalize(p.Name)
+		have[key] = p.Version
+		locked = append(locked, Locked{Name: p.Name, Version: p.Version, Requires: releases[key][p.Version].requires})
+	}
+	extras, err := Extras(reqs, locked, envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range locked {
+		for _, entry := range l.Requires {
+			name, spec, marker, perr := ParseRequiresDist(entry)
+			if perr != nil {
+				t.Fatal(perr)
+			}
+			takes, merr := anyEnv(marker, withExtras(envs, extras[Normalize(l.Name)]))
+			if merr != nil || !takes {
+				continue
+			}
+			v, ok := have[Normalize(name)]
+			if !ok {
+				t.Errorf("FollowUpstreamRequirements() wrote a pins.txt pip check refuses: %s %s requires %s, which nothing pins\n%s", l.Name, l.Version, name, got)
+				continue
+			}
+			if spec != "" {
+				if met, serr := Satisfies(v, spec); serr != nil || !met {
+					t.Errorf("FollowUpstreamRequirements() wrote a pins.txt pip check refuses: %s %s requires %s%s, and %s is locked\n%s", l.Name, l.Version, name, spec, v, got)
+				}
+			}
 		}
 	}
-	return string(got), notes, err
+	return string(got), notes, nil
 }
+
+// withPin is upstreamPins with block, a comment and its pin, after
+// regex's pin, the last runtime one.
+func withPin(block string) string {
+	return strings.Replace(upstreamPins, "regex==2026.11.30\n", "regex==2026.11.30\n\n"+block+"\n", 1)
+}
+
+// werkzeugNeeded is a pin of werkzeug, which flask needs.
+const werkzeugNeeded = "# needed by flask 3.1.3, which requires it, though upstream's list leaves it out\nwerkzeug==3.0.0"
 
 // TestFollowUpstreamRequirements has upstream's list move under pins.txt:
 // the tool writes pins.txt to follow it, each change with a note.
@@ -134,16 +181,30 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, list, want string
+		// pins is pins.txt before, upstreamPins when "", and releases what
+		// the test's PyPI serves beyond upstreamReleases, or in its place
+		pins     string
+		releases map[string]map[string]release
 		// after is what the want adds after regex's pin, the last runtime one
 		after string
 		notes []string
+		// offline is a change PyPI need not be asked about
+		offline bool
 	}{
 		{
 			// regex's new lower bound still takes 2026.11.30: only the comment moves
-			name:  "comment-only",
-			list:  strings.Replace(upstreamList, "regex>=2026.11.9", "regex>=2026.11.15", 1),
-			want:  strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex>=2026.11.9", "# upstream leaves it unpinned: regex>=2026.11.15", 1),
-			notes: []string{"regex>=2026.11.15", "2026.11.30"},
+			name:    "comment-only",
+			list:    strings.Replace(upstreamList, "regex>=2026.11.9", "regex>=2026.11.15", 1),
+			want:    strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex>=2026.11.9", "# upstream leaves it unpinned: regex>=2026.11.15", 1),
+			notes:   []string{"regex>=2026.11.15", "2026.11.30"},
+			offline: true,
+		},
+		{
+			// upstream spells regex another way, which is the same package
+			name:    "name-normalised-alike",
+			list:    strings.Replace(upstreamList, "regex>=", "Regex>=", 1),
+			want:    upstreamPins,
+			offline: true,
 		},
 		{
 			// 2.7.6 is outside the new range, and 2.7.8 a day old: 2.7.7
@@ -154,6 +215,31 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			notes: []string{"inscriptis", "2.7.6", "2.7.7"},
 		},
 		{
+			// flask asks regex<2026.12.5, so the move takes 2026.12.1
+			name: "moved-within-what-others-ask",
+			list: strings.Replace(upstreamList, "regex>=2026.11.9", "regex>=2026.12.0", 1),
+			releases: map[string]map[string]release{
+				"regex": {"2026.11.30": {age: 10 * day}, "2026.12.1": {age: 10 * day}, "2026.12.5": {age: 10 * day}},
+				"flask": {"3.1.3": {age: 90 * day, requires: []string{"blinker>=1.9.0", "regex<2026.12.5"}}},
+			},
+			want: strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex>=2026.11.9\nregex==2026.11.30",
+				"# upstream leaves it unpinned: regex>=2026.12.0\nregex==2026.12.1", 1),
+			notes: []string{"regex", "2026.12.1"},
+		},
+		{
+			// inscriptis 2.7.7 requires newdep, which nothing pins
+			name: "moved-with-new-dependency",
+			list: strings.Replace(upstreamList, "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.7,<2.7.9", 1),
+			releases: map[string]map[string]release{
+				"inscriptis": {"2.7.6": {age: 90 * day}, "2.7.7": {age: 10 * day, requires: []string{"newdep>=1"}}},
+				"newdep":     {"1.0": {age: 90 * day}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7\ninscriptis==2.7.6",
+				"# upstream leaves it unpinned: inscriptis>=2.7.7,<2.7.9\ninscriptis==2.7.7", 1),
+				"# upstream leaves it unpinned: regex", "# needed by inscriptis 2.7.7, which requires it, though upstream's list leaves it out\nnewdep==1.0\n\n# upstream leaves it unpinned: regex", 1),
+			notes: []string{"inscriptis 2.7.7 requires it", "newdep 1.0"},
+		},
+		{
 			// defusedxml's newest release is yanked, so 0.7.1; it sorts
 			// between blinker and inscriptis
 			name: "added",
@@ -161,6 +247,16 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			want: strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis",
 				"# upstream leaves it unpinned: defusedxml\ndefusedxml==0.7.1\n\n# upstream leaves it unpinned: inscriptis", 1),
 			notes: []string{"defusedxml", "0.7.1"},
+		},
+		{
+			// upstream spells it Defused_XML: the pin is the normalised name,
+			// the comment upstream's own
+			name:     "added-name-normalised",
+			list:     upstreamList + "Defused_XML\n",
+			releases: map[string]map[string]release{"defused-xml": {"0.7.1": {age: 90 * day}}},
+			want: strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis",
+				"# upstream leaves it unpinned: Defused_XML\ndefused-xml==0.7.1\n\n# upstream leaves it unpinned: inscriptis", 1),
+			notes: []string{"defused-xml 0.7.1"},
 		},
 		{
 			// xlsx-reader needs et-xmlfile, which nothing pins: the newest
@@ -174,6 +270,46 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			// xlsx-reader sorts after every runtime pin
 			after: "\n\n# upstream leaves it unpinned: xlsx-reader\nxlsx-reader==1.0.0",
 			notes: []string{"xlsx-reader", "et-xmlfile", "3.0.0"},
+		},
+		{
+			// needy[fast] needs fastdep, by its extra, and not slowdep
+			name: "added-with-extra",
+			list: upstreamList + "needy[fast]\n",
+			releases: map[string]map[string]release{
+				"needy":   {"1.0": {age: 90 * day, requires: []string{`fastdep; extra == "fast"`, `slowdep; extra == "slow"`}}},
+				"fastdep": {"1.0": {age: 90 * day}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis",
+				"# needed by needy 1.0, which requires it, though upstream's list leaves it out\nfastdep==1.0\n\n# upstream leaves it unpinned: inscriptis", 1),
+				"# upstream leaves it unpinned: regex", "# upstream leaves it unpinned: needy[fast]\nneedy==1.0\n\n# upstream leaves it unpinned: regex", 1),
+			notes: []string{"fastdep 1.0"},
+		},
+		{
+			// needy needs aa and bb, and bb needs aa<2: both added at one
+			// spot, in name order, and aa at 1.0
+			name: "added-dependencies-together",
+			list: upstreamList + "needy\n",
+			releases: map[string]map[string]release{
+				"needy": {"1.0": {age: 90 * day, requires: []string{"aa", "bb"}}},
+				"aa":    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}},
+				"bb":    {"1.0": {age: 90 * day, requires: []string{"aa<2"}}},
+			},
+			want: "# needed by bb 1.0, needy 1.0, which require it, though upstream's list leaves it out\naa==1.0\n\n" +
+				"# needed by needy 1.0, which requires it, though upstream's list leaves it out\nbb==1.0\n\n" +
+				strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex", "# upstream leaves it unpinned: needy\nneedy==1.0\n\n# upstream leaves it unpinned: regex", 1),
+			notes: []string{"aa 1.0", "bb 1.0"},
+		},
+		{
+			// needy needs a newer regex than pins.txt's, which upstream allows
+			name: "added-moves-a-pin",
+			list: upstreamList + "needy\n",
+			releases: map[string]map[string]release{
+				"needy": {"1.0": {age: 90 * day, requires: []string{"regex>=2026.12.0"}}},
+				"regex": {"2026.11.30": {age: 10 * day}, "2026.12.1": {age: 10 * day}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "regex==2026.11.30", "regex==2026.12.1", 1),
+				"# upstream leaves it unpinned: regex", "# upstream leaves it unpinned: needy\nneedy==1.0\n\n# upstream leaves it unpinned: regex", 1),
+			notes: []string{"needy 1.0 requires regex>=2026.12.0", "2026.12.1"},
 		},
 		{
 			// upstream no longer names regex, and nothing needs it: its line goes
@@ -192,23 +328,64 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			notes: []string{"blinker", "flask 3.1.3"},
 		},
 		{
+			// upstream no longer names blinker, and flask no longer needs it,
+			// but the inscriptis it moves to does
+			name: "removed-needed-by-a-move",
+			list: strings.Replace(strings.Replace(upstreamList, "blinker\n", "", 1), "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.7,<2.7.9", 1),
+			releases: map[string]map[string]release{
+				"flask":      {"3.1.3": {age: 90 * day}},
+				"inscriptis": {"2.7.6": {age: 90 * day}, "2.7.7": {age: 10 * day, requires: []string{"blinker"}}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "# upstream leaves it unpinned: blinker",
+				"# needed by inscriptis 2.7.7, which requires it, though upstream's list leaves it out", 1),
+				"# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7\ninscriptis==2.7.6", "# upstream leaves it unpinned: inscriptis>=2.7.7,<2.7.9\ninscriptis==2.7.7", 1),
+			notes: []string{"blinker", "inscriptis 2.7.7"},
+		},
+		{
 			// upstream now pins regex with ==, which stands: pins.txt's line goes
 			name:  "pinned-by-upstream",
 			list:  strings.Replace(upstreamList, "regex>=2026.11.9", "regex==2026.11.9", 1),
 			want:  strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex>=2026.11.9\nregex==2026.11.30\n\n", "", 1),
 			notes: []string{"regex", "=="},
 		},
+		{
+			// upstream now pins werkzeug, which pins.txt pinned for flask:
+			// upstream's pin stands, and pins.txt's goes
+			name:  "needed-pin-pinned-by-upstream",
+			pins:  withPin(werkzeugNeeded),
+			list:  upstreamList + "werkzeug==3.0.1\n",
+			want:  upstreamPins,
+			notes: []string{"werkzeug", "=="},
+		},
+		{
+			// upstream now names blinker, which pins.txt pinned for flask: it
+			// takes upstream's comment
+			name: "needed-pin-named-by-upstream",
+			pins: strings.Replace(upstreamPins, "# upstream leaves it unpinned: blinker",
+				"# needed by flask 3.1.3, which requires it, though upstream's list leaves it out", 1),
+			list:    upstreamList,
+			want:    upstreamPins,
+			notes:   []string{"blinker"},
+			offline: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, _ := upstreamPyPI(t, upstreamReleases())
-			got, notes, err := followUpstream(t, c, tt.list)
+			releases := upstreamReleases()
+			maps.Copy(releases, tt.releases)
+			c, calls := upstreamPyPI(t, releases)
+			pinsTxt := tt.pins
+			if pinsTxt == "" {
+				pinsTxt = upstreamPins
+			}
+			got, notes, err := followUpstream(t, c, releases, pinsTxt, tt.list)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := tt.want
 			if tt.after != "" {
-				want = strings.Replace(tt.want, "regex==2026.11.30\n", "regex==2026.11.30"+tt.after+"\n", 1)
+				i := strings.Index(want, "\n\n# builds")
+				want = want[:i] + tt.after + want[i:]
 			}
 			if got != want {
 				t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant\n%s", got, want)
@@ -218,6 +395,9 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 				if !strings.Contains(all, w) {
 					t.Errorf("notes = %q; want them to name %q", notes, w)
 				}
+			}
+			if tt.offline && calls.Load() != 0 {
+				t.Errorf("FollowUpstreamRequirements() asked PyPI %d times; want none, as no version changes", calls.Load())
 			}
 		})
 	}
@@ -231,7 +411,7 @@ func TestFollowUpstreamRequirementsAddsLast(t *testing.T) {
 	releases := upstreamReleases()
 	releases["zzz"] = map[string]release{"1.0": {age: 90 * day}}
 	c, _ := upstreamPyPI(t, releases)
-	got, _, err := followUpstream(t, c, upstreamList+"zzz\n")
+	got, _, err := followUpstream(t, c, releases, upstreamPins, upstreamList+"zzz\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,10 +427,25 @@ func TestFollowUpstreamRequirementsAddsLast(t *testing.T) {
 func TestFollowUpstreamRequirementsFails(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name, list string
-		releases   map[string]map[string]release
-		want       []string
+		name, list, pins string
+		releases         map[string]map[string]release
+		want             []string
 	}{
+		{
+			// flask needs werkzeug<3.0.1, and upstream now pins 3.0.1
+			name:     "needed-pin-against-upstream-pin",
+			pins:     withPin(werkzeugNeeded),
+			list:     upstreamList + "werkzeug==3.0.1\n",
+			releases: map[string]map[string]release{"flask": {"3.1.3": {age: 90 * day, requires: []string{"blinker", "werkzeug<3.0.1"}}}},
+			want:     []string{"werkzeug==3.0.1", "flask 3.1.3", "werkzeug<3.0.1"},
+		},
+		{
+			// needy needs inscriptis>=2.7.7, and upstream asks <2.7.7
+			name:     "new-against-upstream-range",
+			list:     upstreamList + "needy\n",
+			releases: map[string]map[string]release{"needy": {"1.0": {age: 90 * day, requires: []string{"inscriptis>=2.7.7"}}}},
+			want:     []string{"inscriptis", "needy 1.0", ">=2.7.7", "<2.7.7"},
+		},
 		{
 			name: "too-young",
 			list: strings.Replace(upstreamList, "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.8", 1),
@@ -293,7 +488,11 @@ func TestFollowUpstreamRequirementsFails(t *testing.T) {
 			releases := upstreamReleases()
 			maps.Copy(releases, tt.releases)
 			c, _ := upstreamPyPI(t, releases)
-			got, _, err := followUpstream(t, c, tt.list)
+			pinsTxt := tt.pins
+			if pinsTxt == "" {
+				pinsTxt = upstreamPins
+			}
+			got, _, err := followUpstream(t, c, releases, pinsTxt, tt.list)
 			if err == nil {
 				t.Fatalf("FollowUpstreamRequirements() = nil error, wrote\n%s\nwant an error naming %q", got, tt.want)
 			}
@@ -311,8 +510,23 @@ func TestFollowUpstreamRequirementsFails(t *testing.T) {
 func TestFollowUpstreamRequirementsStays(t *testing.T) {
 	t.Parallel()
 	c, calls := upstreamPyPI(t, upstreamReleases())
-	got, notes, err := followUpstream(t, c, upstreamList)
+	got, notes, err := followUpstream(t, c, upstreamReleases(), upstreamPins, upstreamList)
 	if err != nil || got != upstreamPins || len(notes) != 0 || calls.Load() != 0 {
 		t.Errorf("FollowUpstreamRequirements() when current = %q, %v, %d PyPI calls; want pins.txt as it was, no note, none", notes, err, calls.Load())
+	}
+}
+
+// TestEditPinsNoTrailingNewline adds a pin after the last runtime pin of a
+// pins.txt whose last line it is, with no newline after it.
+func TestEditPinsNoTrailingNewline(t *testing.T) {
+	t.Parallel()
+	in := "# upstream leaves it unpinned: blinker\nblinker==1.9.0"
+	pins, err := ParsePins(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := editPins([]byte(in), pins, nil, []Pin{{Name: "zzz", Version: "1.0", Note: KindUnpinned + "zzz"}})
+	if want := in + "\n\n# upstream leaves it unpinned: zzz\nzzz==1.0"; err != nil || string(got) != want {
+		t.Errorf("editPins() = %q, %v; want %q", got, err, want)
 	}
 }
