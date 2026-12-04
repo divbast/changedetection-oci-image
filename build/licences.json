@@ -81,6 +81,10 @@
       "metadata": "License: MIT; Classifiers: ",
       "spdx": "MIT"
     },
+    "defusedxml": {
+      "metadata": "License: PSFL; Classifiers: OSI Approved :: Python Software Foundation License",
+      "spdx": "PSF-2.0"
+    },
     "diff-match-patch": {
       "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
       "spdx": "Apache-2.0"
