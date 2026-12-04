@@ -17,7 +17,8 @@ import (
 )
 
 // ReleaseAge is how old a PyPI release must be before
-// FollowPlaywrightRequirements takes it: the three days Renovate waits on
+// FollowPlaywrightRequirements, FollowBuildRequirements or
+// FollowUpstreamRequirements takes it: the three days Renovate waits on
 // every input divbast does not publish.
 const ReleaseAge = 72 * time.Hour
 
@@ -158,12 +159,16 @@ func newestMeeting(ctx context.Context, c *PyPI, name string, specs []string) (s
 			return r.version, nil
 		}
 	}
-	if len(meeting) == 0 {
-		return "", fmt.Errorf("no release of %s on PyPI meets %s", name, strings.Join(specs, " and "))
+	meets := ""
+	if len(specs) > 0 {
+		meets = " that meets " + strings.Join(specs, " and ")
 	}
-	return "", fmt.Errorf("no release of %s that meets %s is 3 days old yet: the newest, %s, was uploaded at %s; "+
+	if len(meeting) == 0 {
+		return "", fmt.Errorf("no release of %s on PyPI%s, final and not yanked", name, meets)
+	}
+	return "", fmt.Errorf("no release of %s%s is 3 days old yet: the newest, %s, was uploaded at %s; "+
 		"the pull request stays red until one is, and passes once this runs again",
-		name, strings.Join(specs, " and "), meeting[0].version, meeting[0].uploaded.Format(time.RFC3339))
+		name, meets, meeting[0].version, meeting[0].uploaded.Format(time.RFC3339))
 }
 
 // uploaded is one file of a release, as PyPI's release list gives it.

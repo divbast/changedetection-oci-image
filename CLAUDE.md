@@ -143,6 +143,28 @@ the same machine.
     comment saying which;
   - the Containerfile's DHI Python, and its `CHANGEDETECTION_COMMIT`,
     `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`.
+- **An upstream release moves pins.txt in its own pull request.** Its
+  post-upgrade run (`FollowUpstreamRequirements`, which only the run
+  without `-check` does) writes pins.txt to follow upstream's new
+  `requirements.txt` before the locks: each `# upstream leaves it
+  unpinned:` comment says upstream's new requirement; a pin outside it
+  moves to the newest release in it, and one inside it stays; a package
+  upstream now leaves unpinned is pinned under that comment, in name
+  order, and so is each package it needs that pins.txt and upstream's
+  list leave out, under `# needed by`, in turn; the pin of a package
+  upstream now pins with `==`, or no longer names, goes, unless a package
+  of the lock still requires it, when it stays as one that package needs.
+  Build backends and other `# needed by` pins are left as they are. Each
+  release it takes meets upstream and every package of the lock that asks
+  for it, is final, not yanked, and uploaded at least 3 days ago; with
+  none, or none old enough, it fails, naming the package and why, and the
+  pull request goes green once Renovate runs it again. A package it would
+  add that builds from source is refused, naming it, since its build
+  backends are a person's to pin; and a new package whose licence its
+  metadata does not give as an SPDX expression still needs its
+  `build/licences.json` entry read by a person, as below. `-check` writes
+  nothing: it fails on a pins.txt behind upstream's list, saying what
+  changed and that the run without it writes pins.txt
 - **It writes** `python/requirements.lock`, `python/build.lock` (the
   venv every source build shares), a `python/build-<package>.lock` for
   each package pins.txt pins backends for the build of alone, under
