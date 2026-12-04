@@ -59,8 +59,8 @@
 //     least 3 days old; a package upstream adds is pinned; the pin of one
 //     upstream now pins with == goes, and of one it no longer names,
 //     unless the lock still needs it; then each package the lock's
-//     releases require is pinned, and each pin they need newer moved,
-//     until nothing changes. With -check, a pins.txt behind upstream's
+//     releases require is pinned, and each pin a requirement no longer
+//     meets moves, until nothing changes. With -check, a pins.txt behind upstream's
 //     list fails;
 //   - python/pins.txt's pins for Playwright's build alone, each set to
 //     the version playwright-python's pyproject.toml asks for with == in

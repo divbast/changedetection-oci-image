@@ -154,15 +154,17 @@ the same machine.
   but a build backend, goes; and the pin of a package upstream no longer
   names goes, unless a package of the lock still requires it, when it
   stays as one that package needs. Then it settles the lock as `pip
-  check` reads it: each requirement of a locked release that nothing pins
-  is pinned under `# needed by`, and each pin a requirement no longer
-  meets moves, round by round until one changes nothing, and a new
-  `# needed by` pin nothing requires once it settles is left out. Build
-  backends are never touched. Each release it takes meets upstream and
-  every package of the lock that asks for it, is final, not yanked, and
-  uploaded at least 3 days ago; with none, none old enough, a requirement
-  upstream's own `==` pin does not meet, or no settled lock within 10
-  rounds, it fails, naming the packages and why, and the
+  check` reads it, one change at a time and reading the lock again after
+  each, so a release it replaced asks nothing: upstream's ranges first,
+  then each pin a requirement of a locked release no longer meets moves,
+  up or down, and each requirement nothing pins is pinned under
+  `# needed by`, until nothing changes; a new `# needed by` pin nothing
+  requires once it settles is left out. Build backends are never
+  touched. Each release it takes meets upstream and every package of the
+  lock that asks for it, is final, not yanked, and uploaded at least 3
+  days ago; with none, none old enough, a requirement upstream's own `==`
+  pin does not meet, or a lock that comes back to one it held before, it
+  fails, naming the packages and why, and the
   pull request goes green once Renovate runs it again. A package it would
   add that builds from source is refused, naming it, since its build
   backends are a person's to pin; and a new package whose licence its

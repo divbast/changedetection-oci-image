@@ -8,6 +8,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -188,6 +190,8 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 		// after is what the want adds after regex's pin, the last runtime one
 		after string
 		notes []string
+		// notNotes are what no note may say
+		notNotes []string
 		// offline is a change PyPI need not be asked about
 		offline bool
 	}{
@@ -319,6 +323,15 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			notes: []string{"regex", "no longer"},
 		},
 		{
+			// upstream no longer names regex, and PyPI no longer serves the
+			// release pins.txt pinned: the pin goes all the same, unread
+			name:     "removed-release-gone",
+			list:     strings.Replace(upstreamList, "regex>=2026.11.9\n", "", 1),
+			releases: map[string]map[string]release{"regex": {}},
+			want:     strings.Replace(upstreamPins, "# upstream leaves it unpinned: regex>=2026.11.9\nregex==2026.11.30\n\n", "", 1),
+			notes:    []string{"regex", "no longer"},
+		},
+		{
 			// upstream no longer names blinker, and flask requires it: it
 			// stays, as a package flask needs
 			name: "removed-still-needed",
@@ -368,6 +381,71 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 			notes:   []string{"blinker"},
 			offline: true,
 		},
+		{
+			// inscriptis 2.7.6 asked werkzeug<3.0.1, and the 2.7.7 upstream
+			// moves to asks >=3.0.1, as upstream's new werkzeug==3.0.1 is:
+			// the release moved away from asks nothing
+			name: "moved-with-upstream-pin-it-guards",
+			list: strings.Replace(upstreamList, "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.7,<2.7.9", 1) + "werkzeug==3.0.1\n",
+			releases: map[string]map[string]release{
+				"inscriptis": {"2.7.6": {age: 90 * day, requires: []string{"werkzeug<3.0.1"}}, "2.7.7": {age: 10 * day, requires: []string{"werkzeug>=3.0.1"}}},
+			},
+			want: strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7\ninscriptis==2.7.6",
+				"# upstream leaves it unpinned: inscriptis>=2.7.7,<2.7.9\ninscriptis==2.7.7", 1),
+			notNotes: []string{"inscriptis 2.7.6"},
+		},
+		{
+			// inscriptis 2.7.6 asked regex<2026.11.15, and upstream moves
+			// both: the regex move reads what 2.7.7 asks, which is nothing
+			name: "moved-together",
+			pins: strings.Replace(upstreamPins, "regex==2026.11.30", "regex==2026.11.9", 1),
+			list: strings.Replace(strings.Replace(upstreamList, "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.7,<2.7.9", 1),
+				"regex>=2026.11.9", "regex>=2026.11.20", 1),
+			releases: map[string]map[string]release{
+				"inscriptis": {"2.7.6": {age: 90 * day, requires: []string{"regex<2026.11.15"}}, "2.7.7": {age: 10 * day}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7\ninscriptis==2.7.6",
+				"# upstream leaves it unpinned: inscriptis>=2.7.7,<2.7.9\ninscriptis==2.7.7", 1),
+				"# upstream leaves it unpinned: regex>=2026.11.9", "# upstream leaves it unpinned: regex>=2026.11.20", 1),
+			notNotes: []string{"inscriptis 2.7.6"},
+		},
+		{
+			// inscriptis 2.7.6 asked regex<2026.11.15, and the 2.7.7 upstream
+			// moves to asks nothing of it: regex stays
+			name: "moved-away-from-an-asker",
+			list: strings.Replace(upstreamList, "inscriptis>=2.7.6,<2.7.7", "inscriptis>=2.7.7,<2.7.9", 1),
+			releases: map[string]map[string]release{
+				"inscriptis": {"2.7.6": {age: 90 * day, requires: []string{"regex<2026.11.15"}}, "2.7.7": {age: 10 * day}},
+			},
+			want: strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis>=2.7.6,<2.7.7\ninscriptis==2.7.6",
+				"# upstream leaves it unpinned: inscriptis>=2.7.7,<2.7.9\ninscriptis==2.7.7", 1),
+			notNotes: []string{"inscriptis 2.7.6", "regex"},
+		},
+		{
+			// needy 2.0 needs dep and helper, and helper needs needy<2, so
+			// needy moves down to 1.0, which needs helper alone: dep, which
+			// nothing needs once it settles, is not written
+			name: "dependency-no-longer-needed",
+			list: upstreamList + "needy\n",
+			releases: map[string]map[string]release{
+				"needy":  {"1.0": {age: 90 * day, requires: []string{"helper"}}, "2.0": {age: 90 * day, requires: []string{"dep", "helper"}}},
+				"dep":    {"1.0": {age: 90 * day}},
+				"helper": {"1.0": {age: 90 * day, requires: []string{"needy<2"}}},
+			},
+			want: strings.Replace(strings.Replace(upstreamPins, "# upstream leaves it unpinned: inscriptis",
+				"# needed by needy 1.0, which requires it, though upstream's list leaves it out\nhelper==1.0\n\n"+
+					"# upstream leaves it unpinned: inscriptis", 1),
+				"# upstream leaves it unpinned: regex", "# upstream leaves it unpinned: needy\nneedy==1.0\n\n# upstream leaves it unpinned: regex", 1),
+			notes:    []string{"needy 1.0"},
+			notNotes: []string{"dep 1.0"},
+		},
+		{
+			// a chain of twelve new packages, each needing the next
+			name:     "added-with-deep-dependencies",
+			list:     upstreamList + "zchain\n",
+			releases: chain(12),
+			want:     chainPins(12),
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -396,10 +474,71 @@ func TestFollowUpstreamRequirements(t *testing.T) {
 					t.Errorf("notes = %q; want them to name %q", notes, w)
 				}
 			}
+			for _, w := range tt.notNotes {
+				if strings.Contains(all, w) {
+					t.Errorf("notes = %q; want none to say %q", notes, w)
+				}
+			}
 			if tt.offline && calls.Load() != 0 {
 				t.Errorf("FollowUpstreamRequirements() asked PyPI %d times; want none, as no version changes", calls.Load())
 			}
 		})
+	}
+}
+
+// chain is a release of zchain, which needs zchain1, which needs
+// zchain2, and so on to zchain<n>, which needs nothing.
+func chain(n int) map[string]map[string]release {
+	out := map[string]map[string]release{}
+	for i := 0; i <= n; i++ {
+		name := "zchain"
+		if i > 0 {
+			name += strconv.Itoa(i)
+		}
+		var requires []string
+		if i < n {
+			requires = []string{"zchain" + strconv.Itoa(i+1)}
+		}
+		out[name] = map[string]release{"1.0": {age: 90 * day, requires: requires}}
+	}
+	return out
+}
+
+// chainPins is upstreamPins with chain(n)'s packages pinned, zchain as
+// upstream's and each other as needed by the one before.
+func chainPins(n int) string {
+	var b strings.Builder
+	b.WriteString("\n# upstream leaves it unpinned: zchain\nzchain==1.0\n")
+	names := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		names = append(names, "zchain"+strconv.Itoa(i))
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(Normalize(a), Normalize(b)) })
+	for _, name := range names {
+		i, _ := strconv.Atoi(strings.TrimPrefix(name, "zchain"))
+		by := "zchain"
+		if i > 1 {
+			by += strconv.Itoa(i - 1)
+		}
+		b.WriteString("\n# needed by " + by + " 1.0, which requires it, though upstream's list leaves it out\n" + name + "==1.0\n")
+	}
+	return strings.Replace(upstreamPins, "regex==2026.11.30\n", "regex==2026.11.30\n"+b.String(), 1)
+}
+
+// TestFollowUpstreamRequirementsCircle has two packages each move the
+// other, round and round: the tool fails, naming them, rather than run on.
+func TestFollowUpstreamRequirementsCircle(t *testing.T) {
+	t.Parallel()
+	releases := map[string]map[string]release{
+		"a": {"1.0": {age: 90 * day, requires: []string{"b>=2"}}, "2.0": {age: 90 * day, requires: []string{"b<2"}}},
+		"b": {"1.0": {age: 90 * day, requires: []string{"a<2"}}, "2.0": {age: 90 * day, requires: []string{"a>=2"}}},
+		"c": {"1.0": {age: 90 * day}},
+	}
+	c, _ := upstreamPyPI(t, releases)
+	pinsTxt := "# upstream leaves it unpinned: a\na==2.0\n\n# upstream leaves it unpinned: b\nb==2.0\n"
+	got, _, err := followUpstream(t, c, releases, pinsTxt, "a\nb\nc\n")
+	if err == nil || !strings.Contains(err.Error(), "circle") || !strings.Contains(err.Error(), "a") || !strings.Contains(err.Error(), "b") {
+		t.Errorf("FollowUpstreamRequirements() = %v, wrote\n%s\nwant an error saying a and b go round in a circle", err, got)
 	}
 }
 
