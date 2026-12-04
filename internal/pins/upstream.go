@@ -115,14 +115,17 @@ func planUpstream(pins []Pin, reqs []Requirement) (upstreamPlan, error) {
 // "needed by" comment, until nothing changes; a new "needed by" pin
 // nothing requires once it settles is left out. Each release it takes
 // meets upstream and every package of the lock that asks for it, is
-// final, is not yanked, and was uploaded at least ReleaseAge ago. With
-// none, none old enough, a requirement that upstream's own == pin does
-// not meet, or a lock that comes back to one it held before, it fails,
-// naming the packages and why, so that pull request stays red; once a
-// release is old enough, it passes when it runs again. A package it would
-// add that has C code to build from source is refused, naming it: its build backends are a person's to pin. A build
-// backend's pin is never touched. pinsTxt as it is, and no note, when it
-// follows reqs already; PyPI is asked nothing when only comments change.
+// final, is not yanked, and was uploaded at least ReleaseAge ago. A pin
+// that cannot move waits while another can, since that move may take away
+// what holds it. When none can (with no release, none old enough, or a
+// requirement that upstream's own == pin does not meet), or the lock comes
+// back to one it held before, it fails, naming every package held and
+// why, so that pull request stays red; once a release is old enough, it
+// passes when it runs again. A package it would add that has C code to
+// build from source is refused, naming it: its build backends are a
+// person's to pin. A build backend's pin is never touched. pinsTxt as it
+// is, and no note, when it follows reqs already; PyPI is asked nothing
+// when only comments change.
 func FollowUpstreamRequirements(ctx context.Context, c *PyPI, pinsTxt []byte, pins []Pin, reqs []Requirement, envs []MarkerEnv) (out []byte, notes []string, err error) {
 	plan, err := planUpstream(pins, reqs)
 	if err != nil || plan.empty() {
@@ -369,12 +372,17 @@ func (s *settler) step(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// each pin a release's requirement no longer meets
+	// each pin a release's requirement no longer meets: the first that can
+	// move does, and one that cannot waits, since a move of another may
+	// take away what holds it; only when none can does the run fail
+	var stuck []error
 	for _, e := range entries {
-		var unmet []string
+		var unmet, all []string
 		for _, a := range asks[e.key] {
+			ask := a.who() + " requires " + e.key + a.spec
+			all = append(all, ask)
 			if ok, serr := Satisfies(e.version, a.spec); serr != nil || !ok {
-				unmet = append(unmet, a.who()+" requires "+e.key+a.spec)
+				unmet = append(unmet, ask)
 			}
 		}
 		if len(unmet) == 0 {
@@ -382,7 +390,8 @@ func (s *settler) step(ctx context.Context) (string, error) {
 		}
 		why := strings.Join(unmet, "; ")
 		if e.fixed {
-			return "", fmt.Errorf("upstream pins %s==%s, and %s: upstream's pin stands, so the lock cannot meet both", e.key, e.version, why)
+			stuck = append(stuck, fmt.Errorf("upstream pins %s==%s, and %s: upstream's pin stands, so the lock cannot meet both", e.key, e.version, why))
+			continue
 		}
 		want := ""
 		if e.req != nil {
@@ -390,10 +399,14 @@ func (s *settler) step(ctx context.Context) (string, error) {
 		}
 		v, moveErr := newestMeeting(ctx, s.c, e.name, specsFor(want, asks[e.key]))
 		if moveErr != nil {
-			return "", fmt.Errorf("%s, and pins.txt pins %s %s: %w", why, e.name, e.version, moveErr)
+			stuck = append(stuck, fmt.Errorf("%s, and pins.txt pins %s %s: %w", strings.Join(all, "; "), e.name, e.version, moveErr))
+			continue
 		}
 		e.version, e.why = v, why
 		return "moving " + e.key + " to " + v + ", as " + why, nil
+	}
+	if len(stuck) > 0 {
+		return "", errors.Join(stuck...)
 	}
 	// each requirement nothing pins
 	for i, e := range entries {

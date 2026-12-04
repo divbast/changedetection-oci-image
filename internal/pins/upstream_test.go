@@ -542,6 +542,85 @@ func TestFollowUpstreamRequirementsCircle(t *testing.T) {
 	}
 }
 
+// TestFollowUpstreamRequirementsMovesWhatCan has needy, which upstream
+// adds, need aa>=2 and bb>=2, while bb 1.0 asks aa<2 and bb 2.0 asks
+// nothing of it: aa cannot move until bb has, so bb moves first, whatever
+// the names. Then aa, renamed zz, which sorts after bb; and aa as
+// upstream's own aa==2.0, which never moves.
+func TestFollowUpstreamRequirementsMovesWhatCan(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, a string
+		fixed   bool
+	}{
+		{"sorts-before", "aa", false},
+		{"sorts-after", "zz", false},
+		{"upstream-pin", "aa", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			releases := map[string]map[string]release{
+				tt.a:    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}},
+				"bb":    {"1.0": {age: 90 * day, requires: []string{tt.a + "<2"}}, "2.0": {age: 90 * day}},
+				"needy": {"1.0": {age: 90 * day, requires: []string{"bb>=2", tt.a + ">=2"}}},
+			}
+			c, _ := upstreamPyPI(t, releases)
+			blocks := map[string]string{
+				tt.a: "# upstream leaves it unpinned: " + tt.a + "\n" + tt.a + "==1.0\n",
+				"bb": "# upstream leaves it unpinned: bb\nbb==1.0\n",
+			}
+			list := "bb\nneedy\n"
+			if tt.fixed {
+				delete(blocks, tt.a)
+				list += tt.a + "==2.0\n"
+			} else {
+				list += tt.a + "\n"
+			}
+			var parts []string
+			for _, k := range slices.Sorted(maps.Keys(blocks)) {
+				parts = append(parts, blocks[k])
+			}
+			got, _, err := followUpstream(t, c, releases, strings.Join(parts, "\n"), list)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"\nbb==2.0\n", "\nneedy==1.0\n"} {
+				if !strings.Contains("\n"+got, want) {
+					t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, want)
+				}
+			}
+			if a := "\n" + tt.a + "==2.0\n"; !tt.fixed && !strings.Contains("\n"+got, a) {
+				t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, a)
+			}
+		})
+	}
+}
+
+// TestFollowUpstreamRequirementsStuck has needy need aa>=2 and bb>=2,
+// and upstream's own flask==3.1.3 need aa<2 and bb<2: neither can move,
+// and the tool fails, naming both and what each cannot meet.
+func TestFollowUpstreamRequirementsStuck(t *testing.T) {
+	t.Parallel()
+	releases := upstreamReleases()
+	maps.Copy(releases, map[string]map[string]release{
+		"flask": {"3.1.3": {age: 90 * day, requires: []string{"blinker", "aa<2", "bb<2"}}},
+		"aa":    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}},
+		"bb":    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}},
+		"needy": {"1.0": {age: 90 * day, requires: []string{"aa>=2", "bb>=2"}}},
+	})
+	c, _ := upstreamPyPI(t, releases)
+	pinsTxt := "# upstream leaves it unpinned: aa\naa==1.0\n\n# upstream leaves it unpinned: bb\nbb==1.0\n\n" + upstreamPins
+	got, _, err := followUpstream(t, c, releases, pinsTxt, upstreamList+"aa\nbb\nneedy\n")
+	if err == nil {
+		t.Fatalf("FollowUpstreamRequirements() = nil error, wrote\n%s\nwant one naming aa and bb", got)
+	}
+	for _, w := range []string{"needy 1.0 requires aa>=2", "flask 3.1.3 requires aa<2", "needy 1.0 requires bb>=2", "flask 3.1.3 requires bb<2"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("FollowUpstreamRequirements() = %v; want it to name %q", err, w)
+		}
+	}
+}
+
 // TestFollowUpstreamRequirementsAddsLast adds a package that sorts after
 // every runtime pin: its line goes after the last of them, before the
 // build backends.
