@@ -143,6 +143,41 @@ the same machine.
     comment saying which;
   - the Containerfile's DHI Python, and its `CHANGEDETECTION_COMMIT`,
     `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`.
+- **An upstream release moves pins.txt in its own pull request.** Its
+  post-upgrade run (`FollowUpstreamRequirements`, which only the run
+  without `-check` does) writes pins.txt to follow upstream's new
+  `requirements.txt` before the locks: each `# upstream leaves it
+  unpinned:` comment says upstream's new requirement; a pin outside it
+  moves to the newest release in it, and one inside it stays; a package
+  upstream now leaves unpinned is pinned under that comment, in name
+  order; the pin of a package upstream now pins with `==`, of any kind
+  but a build backend, goes; and the pin of a package upstream no longer
+  names goes, unless a package of the lock still requires it, when it
+  stays as one that package needs. Then it settles the lock as `pip
+  check` reads it, one change at a time and reading the lock again after
+  each, so a release it replaced asks nothing: upstream's ranges first,
+  then each pin a requirement of a locked release no longer meets moves,
+  up or down, and each requirement nothing pins is pinned under
+  `# needed by`, until nothing changes; a new `# needed by` pin nothing
+  requires once it settles is left out. Build backends are never
+  touched. Each release it takes meets upstream and every package of the
+  lock that asks for it, is final, not yanked, and uploaded at least 3
+  days ago. A pin that cannot move waits while another can, since that
+  move may take away what holds it. The run takes the first move it can,
+  in name order, and does not search, so a release taken early can hold
+  a pin another order would have freed; once the lock settles, each pin
+  the run moved or added is raised to the newest release the settled
+  lock allows. A run that cannot settle (no pin can move, for want of a
+  release, one old enough, or a requirement upstream's own `==` pin does
+  not meet, or the lock comes back to one it held before) fails, naming
+  every package held and why, for a person to pin; one held only by a
+  release's age goes green once Renovate runs it again. A package it
+  would add that builds from source is refused, naming it, since its
+  build backends are a person's to pin; and a new package whose licence
+  its metadata does not give as an SPDX expression still needs its
+  `build/licences.json` entry read by a person, as below. `-check` writes
+  nothing: it fails on a pins.txt behind upstream's list, saying what
+  changed and that the run without it writes pins.txt
 - **It writes** `python/requirements.lock`, `python/build.lock` (the
   venv every source build shares), a `python/build-<package>.lock` for
   each package pins.txt pins backends for the build of alone, under

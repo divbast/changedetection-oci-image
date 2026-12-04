@@ -53,6 +53,17 @@
 //     backends for the build of alone (# builds <package> alone), as jq
 //     asks for one Cython exactly, those backends, which that build's
 //     venv takes over build.lock's;
+//   - python/pins.txt, without -check, to follow upstream's requirements:
+//     each "upstream leaves it unpinned" comment says what upstream now
+//     asks for; a pin outside it moves to the newest release in it at
+//     least 3 days old; a package upstream adds is pinned; the pin of one
+//     upstream now pins with == goes, and of one it no longer names,
+//     unless the lock still needs it; then each package the lock's
+//     releases require is pinned, and each pin a requirement no longer
+//     meets moves, until nothing changes, and each pin it moved or added
+//     is raised to the newest release the lock then allows. A run that
+//     cannot settle fails, naming the packages for a person to pin. With
+//     -check, a pins.txt behind upstream's list fails;
 //   - python/pins.txt's pins for Playwright's build alone, each set to
 //     the version playwright-python's pyproject.toml asks for with == in
 //     its [build-system] requires, which the tool also checks Playwright's
@@ -149,7 +160,9 @@ func run(ctx context.Context, args []string, src *pins.Sources, stdout, stderr i
 		return 1
 	}
 	defer func() { _ = root.Close() }() // every write is checked where it is made
-	files, notes, err := pins.Generate(ctx, src, root)
+	// -check only reads: a pins.txt behind upstream's list fails, and the
+	// run without it writes pins.txt to follow the list
+	files, notes, err := pins.Generate(ctx, src, root, pins.Options{FollowUpstream: !*check})
 	if err != nil {
 		complain(stderr, "%v", err)
 		return 1
