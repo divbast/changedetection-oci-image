@@ -100,7 +100,7 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
         libjq-dev=1.8.2-1+deb13u0+dhi1 \
         libonig-dev=6.9.9-1+deb13u0+dhi2 \
         libpng-dev=1.6.48-1+deb13u6+dhi0 \
-        libssl-dev=3.5.9-1~deb13u1+dhi2 \
+        libssl-dev=3.5.9-1~deb13u1+dhi3 \
         libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3 \
         libxslt1-dev=1.1.35-1.2+deb13u3+dhi2 \
         libyaml-dev=0.2.5-2+deb13u0+dhi3 \
