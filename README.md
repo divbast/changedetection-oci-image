@@ -728,9 +728,17 @@ the same purpose, at one pinned release of it:
   `app-publish.yml`, which publishes `ghcr.io/divbast/changedetection`
   when `main` moved since the published image.
 - `renovate.yml` runs Renovate, daily at 18:25 UTC.
-- `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when a
-  Renovate pull request has been open more than 14 days or red or pending
-  for more than a day, or when Renovate has not succeeded in a day.
+- `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when:
+  - a Renovate pull request has been open more than 14 days, red for more
+    than 24 hours since it opened, or pending for more than 24 hours since
+    its last push;
+  - Renovate has had no successful run in 48 hours;
+  - 2 or more daily slots did not publish `main` as
+    `ghcr.io/divbast/changedetection:latest`, or that image is private;
+  - a dependency Renovate failed to look up has stayed on its Dependency
+    Dashboard for 24 hours, or an update has waited there more than 7
+    days, under Pending Status Checks or Awaiting Schedule;
+  - a job both failed and passed on one commit.
 
 ### Dependency updates
 
