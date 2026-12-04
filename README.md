@@ -739,8 +739,20 @@ days after a release before it does, for anything divbast does not
 publish itself:
 
 - a changedetection.io release, which moves its version and commit
-  together, and writes the Python locks again from its new requirements
-  in the same pull request;
+  together, and in the same pull request writes `python/pins.txt` to
+  follow its new requirements, then the Python locks from it: each pin
+  whose range upstream changed says the new range, and moves, when it is
+  outside it, to the newest release in it; a package upstream adds is
+  pinned; a package upstream drops, or now pins itself, goes; and every
+  package the lock's releases require is pinned, and every pin a
+  requirement no longer meets moves, until nothing changes. Each release
+  it takes is at least three days old and not yanked; while none is, the
+  pull request stays red, and goes green once Renovate runs again. A run
+  that cannot settle the lock fails, naming the packages, for someone to
+  pin by hand. A new
+  package with C code to build, or one whose licence its metadata does
+  not state as an SPDX expression, still waits for someone to pin or
+  read it;
 - a Playwright release in the range changedetection.io asks for, which
   moves its driver, by version and sha512, with it;
 - each pinned Python package, by its own pull request, which writes the
@@ -801,8 +813,10 @@ the last one and before its own daily slot.
 - `just lint` runs every lint gate, and needs a running Docker daemon
   logged in to dhi.io, for `docker build --check`, and the network, for
   the locks' check, which reads PyPI, GitHub, npm and crates.io.
-- `go run ./cmd/divbast-pins` writes the Python locks again;
-  `go run ./cmd/divbast-pins -check` fails when they are out of date.
+- `go run ./cmd/divbast-pins` writes the Python locks again, and
+  `python/pins.txt` to follow upstream's requirements;
+  `go run ./cmd/divbast-pins -check` writes nothing, and fails when
+  either is out of date.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
   so must it for `just ci`.

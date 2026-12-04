@@ -61,13 +61,13 @@
   ],
   "packageRules": [
     {
-      "description": "A changedetection.io release moves the locks with it, regenerated from its requirements.txt and checked against its Dockerfile by the repository's own command, which ci's Renovate allows. Every run of that command also writes the Containerfile's LICENSES from the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists both files.",
+      "description": "A changedetection.io release moves python/pins.txt and the locks with it, by the repository's own command, which ci's Renovate allows: it writes pins.txt to follow the new requirements.txt, each range comment as upstream now writes it, a pin outside its range moved to the newest release in it at least 3 days old, a package upstream adds pinned with what it needs, and one it drops taken out, then writes the locks from it and checks them against the Dockerfile. While no release a pin needs is 3 days old, it fails, keeping the PR red, and the next run turns it green. fileFilters name every file the command writes. Every run of that command also writes the Containerfile's LICENSES from the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists both files.",
       "matchDepNames": ["dgtlmoon/changedetection.io"],
       "labels": ["changedetection"],
       "commitMessagePrefix": "changedetection:",
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["python/**", "Containerfile", "build/licences.json"],
+        "fileFilters": ["python/**", "Containerfile", "build/licences.json", "ty.toml", "ruff.toml"],
         "executionMode": "branch",
         "installTools": { "golang": {} }
       }

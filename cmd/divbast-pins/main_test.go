@@ -578,6 +578,40 @@ func TestYankedUpstreamPin(t *testing.T) {
 	}
 }
 
+// TestUpstreamListFollowed has upstream's list move under pins.txt:
+// -check fails, saying what changed and that the run without it writes
+// pins.txt, and writes nothing; the run without -check writes pins.txt to
+// follow the list, and the locks from it, which -check then takes.
+func TestUpstreamListFollowed(t *testing.T) {
+	t.Parallel()
+	src, _ := servers(t)
+	dir := repo(t, requirements)
+	if code, _, errs := runIn(t, src, dir); code != 0 {
+		t.Fatalf("generate = %d; stderr: %s", code, errs)
+	}
+	moved := strings.Replace(requirements, "cryptography>=3.0", "cryptography>=40.0", 1)
+	if err := os.WriteFile(filepath.Join(dir, "python", "requirements.in"), []byte(moved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runIn(t, src, dir, "-check")
+	if code != 1 || !strings.Contains(errs, `upstream now asks for cryptography>=40.0`) || !strings.Contains(errs, "writes pins.txt to follow upstream's list") {
+		t.Errorf("-check behind upstream's list = %d, stderr %q; want 1, naming the change and the run that writes it", code, errs)
+	}
+	if got := read(t, dir, "python/pins.txt"); got != pinsTxt {
+		t.Error("-check rewrote pins.txt")
+	}
+	code, out, errs := runIn(t, src, dir)
+	if code != 0 || !strings.Contains(out, "wrote python/pins.txt") || !strings.Contains(errs, "cryptography 50.0.2 still meets it") {
+		t.Fatalf("generate behind upstream's list = %d, %q; stderr: %s; want 0, pins.txt written, and a note", code, out, errs)
+	}
+	if got, want := read(t, dir, "python/pins.txt"), strings.Replace(pinsTxt, "cryptography>=3.0", "cryptography>=40.0", 1); got != want {
+		t.Errorf("pins.txt =\n%s\nwant\n%s", got, want)
+	}
+	if code, out, errs := runIn(t, src, dir, "-check"); code != 0 || out != "" {
+		t.Errorf("-check once followed = %d, %q (stderr %q); want 0 and nothing", code, out, errs)
+	}
+}
+
 // TestCheckStaleHash has -check fail on a Containerfile whose
 // playwright-core checksum is not npm's for the driver playwright-python's
 // setup.py names, with a diff restoring it, and write nothing; generating
