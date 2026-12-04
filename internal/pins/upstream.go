@@ -117,15 +117,19 @@ func planUpstream(pins []Pin, reqs []Requirement) (upstreamPlan, error) {
 // meets upstream and every package of the lock that asks for it, is
 // final, is not yanked, and was uploaded at least ReleaseAge ago. A pin
 // that cannot move waits while another can, since that move may take away
-// what holds it. When none can (with no release, none old enough, or a
-// requirement that upstream's own == pin does not meet), or the lock comes
-// back to one it held before, it fails, naming every package held and
-// why, so that pull request stays red; once a release is old enough, it
-// passes when it runs again. A package it would add that has C code to
+// what holds it. Each move takes the first pin that can move, in name
+// order, so a release taken early can hold another that a different order
+// would have freed; once the lock settles, each pin the run moved or added
+// is raised to the newest release the settled lock allows. When no pin can
+// move (with no release, none old enough, or a requirement that upstream's
+// own == pin does not meet), or the lock comes back to one it held before,
+// it fails, naming every package held and why, for a person to pin, so that
+// pull request stays red; when the cause is a release not yet old enough,
+// it passes once it runs again. A package it would add that has C code to
 // build from source is refused, naming it: its build backends are a
 // person's to pin. A build backend's pin is never touched. pinsTxt as it
-// is, and no note, when it follows reqs already; PyPI is asked nothing
-// when only comments change.
+// is, and no note, when it follows reqs already; PyPI is asked nothing when
+// only comments change.
 func FollowUpstreamRequirements(ctx context.Context, c *PyPI, pinsTxt []byte, pins []Pin, reqs []Requirement, envs []MarkerEnv) (out []byte, notes []string, err error) {
 	plan, err := planUpstream(pins, reqs)
 	if err != nil || plan.empty() {
@@ -315,22 +319,107 @@ func (s *settler) state() string {
 // package they need that nothing pins added. A lock that comes back to a
 // state it has held would go round for ever, and fails, naming the
 // change that brought it back.
+//
+// A move takes the newest release the lock allows as it stands, and a
+// release a later step replaces may have held it lower. So once the lock
+// is settled, each pin the run moved or added is raised, one at a time, to
+// the newest release the settled lock allows, and the lock settled again,
+// until none rises. A raise the lock cannot settle after is undone, and
+// that pin raised no further.
 func (s *settler) settle(ctx context.Context) error {
 	seen := map[string]bool{s.state(): true}
+	held := map[string]bool{}
+	var before map[string]upEntry
+	raised := ""
 	for n := 0; ; n++ {
 		if n == settleChanges {
 			return fmt.Errorf("the lock still changes after %d moves and additions; pin the packages it moves in pins.txt", settleChanges)
 		}
 		change, err := s.step(ctx)
-		if err != nil || change == "" {
+		if err == nil && change != "" {
+			if state := s.state(); seen[state] {
+				err = fmt.Errorf("the lock goes round in a circle: %s brings back a lock it has held before, "+
+					"so no lock meets every requirement this way; pin the packages in pins.txt", change)
+			} else {
+				seen[state] = true
+			}
+		}
+		if err != nil {
+			if before == nil {
+				return err
+			}
+			s.restore(before)
+			held[raised], before = true, nil
+			continue
+		}
+		if change != "" {
+			continue
+		}
+		e, v, err := s.raise(ctx, held)
+		if err != nil || e == nil {
 			return err
 		}
+		before, raised = s.snapshot(), e.key
+		e.version = v
 		state := s.state()
 		if seen[state] {
-			return fmt.Errorf("the lock goes round in a circle: %s brings back a lock it has held before, "+
-				"so no lock meets every requirement this way; pin the packages in pins.txt", change)
+			s.restore(before)
+			held[raised], before = true, nil
+			continue
 		}
 		seen[state] = true
+	}
+}
+
+// raise finds the first pin the run moved or added, and that is not in
+// held, which a newer release than its own meets upstream and every
+// package of the lock that asks for it, and returns it with the newest.
+func (s *settler) raise(ctx context.Context, held map[string]bool) (*upEntry, string, error) {
+	entries, locked, err := s.active(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	extras, err := Extras(s.reqs, locked, s.envs)
+	if err != nil {
+		return nil, "", err
+	}
+	asks, err := asked(locked, s.envs, extras)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, e := range entries {
+		if e.fixed || e.version == e.from || held[e.key] {
+			continue
+		}
+		want := ""
+		if e.req != nil {
+			want = e.req.Specifier
+		}
+		v, verr := newestMeeting(ctx, s.c, e.name, specsFor(want, asks[e.key]))
+		if verr != nil {
+			continue
+		}
+		if newer, serr := Satisfies(v, ">"+e.version); serr == nil && newer {
+			return e, v, nil
+		}
+	}
+	return nil, "", nil
+}
+
+// snapshot is a copy of every entry, for restore.
+func (s *settler) snapshot() map[string]upEntry {
+	out := make(map[string]upEntry, len(s.entries))
+	for k, e := range s.entries {
+		out[k] = *e
+	}
+	return out
+}
+
+// restore puts back the entries snapshot copied, and drops any added since.
+func (s *settler) restore(snap map[string]upEntry) {
+	s.entries = make(map[string]*upEntry, len(snap))
+	for k, e := range snap {
+		s.entries[k] = &e
 	}
 }
 

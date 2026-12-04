@@ -163,13 +163,18 @@ the same machine.
   touched. Each release it takes meets upstream and every package of the
   lock that asks for it, is final, not yanked, and uploaded at least 3
   days ago. A pin that cannot move waits while another can, since that
-  move may take away what holds it; when none can (with no release, none
-  old enough, or a requirement upstream's own `==` pin does not meet), or
-  the lock comes back to one it held before, it fails, naming every
-  package held and why, and the pull request goes green once Renovate
-  runs it again. A package it would add that builds from source is
-  refused, naming it, since its build backends are a person's to pin; and a new package whose licence its
-  metadata does not give as an SPDX expression still needs its
+  move may take away what holds it. The run takes the first move it can,
+  in name order, and does not search, so a release taken early can hold
+  a pin another order would have freed; once the lock settles, each pin
+  the run moved or added is raised to the newest release the settled
+  lock allows. A run that cannot settle (no pin can move, for want of a
+  release, one old enough, or a requirement upstream's own `==` pin does
+  not meet, or the lock comes back to one it held before) fails, naming
+  every package held and why, for a person to pin; one held only by a
+  release's age goes green once Renovate runs it again. A package it
+  would add that builds from source is refused, naming it, since its
+  build backends are a person's to pin; and a new package whose licence
+  its metadata does not give as an SPDX expression still needs its
   `build/licences.json` entry read by a person, as below. `-check` writes
   nothing: it fails on a pins.txt behind upstream's list, saying what
   changed and that the run without it writes pins.txt

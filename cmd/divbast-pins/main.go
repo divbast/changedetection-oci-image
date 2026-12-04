@@ -60,8 +60,10 @@
 //     upstream now pins with == goes, and of one it no longer names,
 //     unless the lock still needs it; then each package the lock's
 //     releases require is pinned, and each pin a requirement no longer
-//     meets moves, until nothing changes. With -check, a pins.txt behind upstream's
-//     list fails;
+//     meets moves, until nothing changes, and each pin it moved or added
+//     is raised to the newest release the lock then allows. A run that
+//     cannot settle fails, naming the packages for a person to pin. With
+//     -check, a pins.txt behind upstream's list fails;
 //   - python/pins.txt's pins for Playwright's build alone, each set to
 //     the version playwright-python's pyproject.toml asks for with == in
 //     its [build-system] requires, which the tool also checks Playwright's

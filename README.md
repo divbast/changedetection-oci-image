@@ -747,7 +747,9 @@ publish itself:
   package the lock's releases require is pinned, and every pin a
   requirement no longer meets moves, until nothing changes. Each release
   it takes is at least three days old and not yanked; while none is, the
-  pull request stays red, and goes green once Renovate runs again. A new
+  pull request stays red, and goes green once Renovate runs again. A run
+  that cannot settle the lock fails, naming the packages, for someone to
+  pin by hand. A new
   package with C code to build, or one whose licence its metadata does
   not state as an SPDX expression, still waits for someone to pin or
   read it;

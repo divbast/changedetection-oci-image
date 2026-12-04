@@ -544,9 +544,9 @@ func TestFollowUpstreamRequirementsCircle(t *testing.T) {
 
 // TestFollowUpstreamRequirementsMovesWhatCan has needy, which upstream
 // adds, need aa>=2 and bb>=2, while bb 1.0 asks aa<2 and bb 2.0 asks
-// nothing of it: aa cannot move until bb has, so bb moves first, whatever
-// the names. Then aa, renamed zz, which sorts after bb; and aa as
-// upstream's own aa==2.0, which never moves.
+// nothing of it: aa cannot move until bb has, so bb moves first, though
+// aa sorts before it. Then aa, renamed zz, which sorts after bb; and aa
+// as upstream's own aa==2.0, which never moves.
 func TestFollowUpstreamRequirementsMovesWhatCan(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -591,6 +591,120 @@ func TestFollowUpstreamRequirementsMovesWhatCan(t *testing.T) {
 			}
 			if a := "\n" + tt.a + "==2.0\n"; !tt.fixed && !strings.Contains("\n"+got, a) {
 				t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, a)
+			}
+		})
+	}
+}
+
+// TestFollowUpstreamRequirementsRaises has needy, which upstream adds,
+// need aa>=2 and bb>=2, while bb 1.0 asks aa<3 and bb 2.0 asks nothing of
+// it. Named aa, it moves first, to 2.0, under bb 1.0's cap; once bb has
+// moved, the last pass raises it to 3.0, the newest the lock allows, as it
+// does named zz, which moves after bb.
+func TestFollowUpstreamRequirementsRaises(t *testing.T) {
+	t.Parallel()
+	for _, a := range []string{"aa", "zz"} {
+		t.Run(a, func(t *testing.T) {
+			t.Parallel()
+			releases := map[string]map[string]release{
+				a:       {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}, "3.0": {age: 90 * day}},
+				"bb":    {"1.0": {age: 90 * day, requires: []string{a + "<3"}}, "2.0": {age: 90 * day}},
+				"needy": {"1.0": {age: 90 * day, requires: []string{"bb>=2", a + ">=2"}}},
+			}
+			c, _ := upstreamPyPI(t, releases)
+			blocks := []string{
+				"# upstream leaves it unpinned: " + a + "\n" + a + "==1.0\n",
+				"# upstream leaves it unpinned: bb\nbb==1.0\n",
+			}
+			slices.Sort(blocks)
+			got, notes, err := followUpstream(t, c, releases, strings.Join(blocks, "\n"), a+"\nbb\nneedy\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"\n" + a + "==3.0\n", "\nbb==2.0\n", "\nneedy==1.0\n"} {
+				if !strings.Contains("\n"+got, want) {
+					t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, want)
+				}
+			}
+			for _, n := range notes {
+				if strings.Contains(n, "to 2.0") && strings.Contains(n, "moves "+a) {
+					t.Errorf("FollowUpstreamRequirements() noted %q; want %s's note to say 3.0", n, a)
+				}
+			}
+		})
+	}
+}
+
+// TestFollowUpstreamRequirementsRaiseUndone is the raise above, but aa
+// 3.0 needs young, whose one release is a day old: the lock cannot settle
+// after the raise, so it is undone, and aa stays at 2.0.
+func TestFollowUpstreamRequirementsRaiseUndone(t *testing.T) {
+	t.Parallel()
+	releases := map[string]map[string]release{
+		"aa":    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day}, "3.0": {age: 90 * day, requires: []string{"young"}}},
+		"bb":    {"1.0": {age: 90 * day, requires: []string{"aa<3"}}, "2.0": {age: 90 * day}},
+		"needy": {"1.0": {age: 90 * day, requires: []string{"bb>=2", "aa>=2"}}},
+		"young": {"1.0": {age: day}},
+	}
+	c, _ := upstreamPyPI(t, releases)
+	pinsTxt := "# upstream leaves it unpinned: aa\naa==1.0\n\n# upstream leaves it unpinned: bb\nbb==1.0\n"
+	got, _, err := followUpstream(t, c, releases, pinsTxt, "aa\nbb\nneedy\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\naa==2.0\n", "\nbb==2.0\n", "\nneedy==1.0\n"} {
+		if !strings.Contains("\n"+got, want) {
+			t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, want)
+		}
+	}
+	if strings.Contains(got, "young") {
+		t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant no pin of young", got)
+	}
+}
+
+// TestFollowUpstreamRequirementsHeld is a case the settle, which takes
+// the first move it can, does not solve: needy needs pp>=2 and qq>=2, pp
+// 3.0 asks qq<2, pp 2.0 qq<3, and qq 2.0 pp<3. pp 2.0 and qq 2.0 meet
+// every requirement, and named zz, which qq moves before, the run finds
+// them. Named pp, pp moves first, to 3.0, which holds qq: the run fails,
+// naming pp 3.0 as what holds it, for a person to pin.
+func TestFollowUpstreamRequirementsHeld(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		p    string
+		fail bool
+	}{{"pp", true}, {"zz", false}} {
+		t.Run(tt.p, func(t *testing.T) {
+			t.Parallel()
+			p := tt.p
+			releases := map[string]map[string]release{
+				p: {
+					"1.0": {age: 90 * day}, "2.0": {age: 90 * day, requires: []string{"qq<3"}},
+					"3.0": {age: 90 * day, requires: []string{"qq<2"}},
+				},
+				"qq":    {"1.0": {age: 90 * day}, "2.0": {age: 90 * day, requires: []string{p + "<3"}}},
+				"needy": {"1.0": {age: 90 * day, requires: []string{p + ">=2", "qq>=2"}}},
+			}
+			c, _ := upstreamPyPI(t, releases)
+			blocks := []string{
+				"# upstream leaves it unpinned: " + p + "\n" + p + "==1.0\n",
+				"# upstream leaves it unpinned: qq\nqq==1.0\n",
+			}
+			slices.Sort(blocks)
+			got, _, err := followUpstream(t, c, releases, strings.Join(blocks, "\n"), p+"\nqq\nneedy\n")
+			if !tt.fail {
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range []string{"\n" + p + "==2.0\n", "\nqq==2.0\n"} {
+					if !strings.Contains("\n"+got, want) {
+						t.Errorf("FollowUpstreamRequirements() wrote\n%s\nwant it to hold %q", got, want)
+					}
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "pp 3.0 requires qq<2") {
+				t.Errorf("FollowUpstreamRequirements() = %v, wrote\n%s\nwant an error naming pp 3.0 requires qq<2", err, got)
 			}
 		})
 	}
