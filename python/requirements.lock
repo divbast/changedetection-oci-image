@@ -537,8 +537,8 @@ rank-bm25==0.2.2 \
     --hash=sha256:7bd4a95571adadfc271746fa146a4bcfd89c0cf731e49c3d1ad863290adbe8ae
 
 # pins.txt: upstream leaves it unpinned; built from source
-rapidfuzz==3.14.6 \
-    --hash=sha256:e13a8160d017b499ec7a2fa9d0ce1ae2e7377080815785819f966fb235d4eb60
+rapidfuzz==3.14.7 \
+    --hash=sha256:a4d1f23f117ba0a74ad0fa68451fe0b823900554231370b9d1e6d5fb2642deec
 
 # pins.txt: needed by extruct 0.18.0, pyrdfa3 3.6.5, which require it, though upstream's list leaves it out
 rdflib==7.6.0 \
