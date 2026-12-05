@@ -380,7 +380,7 @@ pyyaml==6.0.4
 rank-bm25==0.2.2
 
 # upstream leaves it unpinned: rapidfuzz
-rapidfuzz==3.14.6
+rapidfuzz==3.14.7
 
 # needed by extruct 0.18.0, pyrdfa3 3.6.5, which require it, though upstream's list leaves it out
 rdflib==7.6.0
