@@ -224,7 +224,7 @@ lazy-object-proxy==1.13.0
 linkify-it-py==2.2.0
 
 # upstream leaves it unpinned: litellm>=1.106.2
-litellm==1.111.1
+litellm==1.112.0
 
 # upstream leaves it unpinned: loguru
 loguru==0.8.0
