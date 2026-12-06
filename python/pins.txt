@@ -326,7 +326,7 @@ pydantic==2.14.4
 pydantic-core==2.50.5
 
 # needed by litellm 1.111.1, openapi-schema-validator 0.8.1, openapi-spec-validator 0.8.5, which require it, though upstream's list leaves it out
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4
 
 # needed by playwright 1.56.0, pyppeteer-ng 2.0.0rc16, which require it, though upstream's list leaves it out
 pyee==13.0.1
