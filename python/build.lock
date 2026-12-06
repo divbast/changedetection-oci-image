@@ -93,8 +93,8 @@ pyproject-metadata==0.12.1 \
     --hash=sha256:f7162d580a96386a8eb096da06215f981f547d1490f03055ef99e323bc2da427
 
 # pins.txt: builds opencv-python-headless from source
-scikit-build==0.19.1 \
-    --hash=sha256:a4fa78a7222ca40d5e8bae6700514bbf7efea4346efd9fc1f8cfca837cd1de71
+scikit-build==1.0.0 \
+    --hash=sha256:d9673329ff89b3714a54a4a694277b2308b7247a5c13313d0b8a67bae200f3ed
 
 # pins.txt: builds rapidfuzz from source
 scikit-build-core==1.1.2 \

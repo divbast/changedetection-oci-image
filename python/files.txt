@@ -4,6 +4,7 @@
 # Do not edit it: change the pins, then run go run ./cmd/divbast-pins again.
 da4ac35a703b68a6fd1ad92dba53abeed4d38bcfaa5125b6f7f50b4405de7066 https://files.pythonhosted.org/packages/00/df/dc5971ef6c3025ac0734eb4552abbb45adaa6a410733f8119293d99f4e84/frostwork-0.2.2.tar.gz
 a2b0e87f6b80790c929308ca0831d686f7a180feab684fe8cd4a4380bd96aaca https://files.pythonhosted.org/packages/00/ec/e61deec9bcfbb0e1b36f8b5ba75cb44644419b4bfd0fdd666bffd21d9579/cython-3.2.9-py3-none-any.whl
+d9673329ff89b3714a54a4a694277b2308b7247a5c13313d0b8a67bae200f3ed https://files.pythonhosted.org/packages/01/23/485d0ee66a98ac60d2ba62f08505d793f32da809c2688b24a620bf520aa8/scikit_build-1.0.0-py3-none-any.whl
 acf13aa1412e559f84f4617fba419720cb8732861736fe07a8dfdafcbdbb8cad https://files.pythonhosted.org/packages/01/da/694ee4570fb1d9d06a00f1493a248531d347be48a2503e9dd79c595de992/html_text-0.7.1-py3-none-any.whl
 63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86 https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl
 c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef https://files.pythonhosted.org/packages/04/96/92447566d16df59b2a776c0fb82dbc4d9e07cd95062562af01e408583fc4/itsdangerous-2.2.0-py3-none-any.whl
@@ -59,7 +60,6 @@ b2c2d4eea12e99def2ff6df2b3c79db51a443af605ba05aff597dea495a0a5f8 https://files.p
 e285ec9eb10243d45d10417178cb2eb76e0cbb184d0aa4378b503489fa12ee78 https://files.pythonhosted.org/packages/45/5b/570e13ce81f103be6609c067a06c5bac08da5af0cf7ea700c9ae43419be9/maturin-1.16.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl
 f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036 https://files.pythonhosted.org/packages/46/2a/f9697576603dae937727827505a6126a066affb227034e77e6f9068910da/pyelftools-0.33-py3-none-any.whl
 0ba38a05201b0abf7570c12d8af45c30b2af835bd5cc52bfc7105082eda82c1e https://files.pythonhosted.org/packages/47/92/3d893ac5d338b9a9af34c5b517d77492dcea8a10254254eead4215a96f3f/chardet-7.7.0.tar.gz
-a4fa78a7222ca40d5e8bae6700514bbf7efea4346efd9fc1f8cfca837cd1de71 https://files.pythonhosted.org/packages/47/ef/53c5d9293d1d11ed4e682fdd7f32c776b79ee30f83757395db0d4d0f0276/scikit_build-0.19.1-py3-none-any.whl
 b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5 https://files.pythonhosted.org/packages/48/30/47d0bf6072f7252e6521f3447ccfa40b421b6824517f82854703d0f5a98b/hyperframe-6.1.0-py3-none-any.whl
 68fcf75693e961f3af26683b23c4b9a8fb6b64de17d20d0c37b95e8de7ab2ed8 https://files.pythonhosted.org/packages/49/55/5bb1a2d918e9f02f131e47a59032bae70e48050e986e941511fd737a935c/flask_cors-6.0.5-py3-none-any.whl
 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl
