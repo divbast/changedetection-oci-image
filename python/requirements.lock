@@ -461,8 +461,8 @@ pydantic-core==2.50.5 \
     --hash=sha256:1e740886083ff95530d694e6a3f09ed914bcf92a496d16acd307c6c3484fc36d
 
 # pins.txt: needed by litellm 1.111.1, openapi-schema-validator 0.8.1, openapi-spec-validator 0.8.5, which require it, though upstream's list leaves it out
-pydantic-settings==2.16.3 \
-    --hash=sha256:d1db16a2d34006323a1b42c0640898da58adfbad7ec30baaa9e2b18aafc08999
+pydantic-settings==2.16.4 \
+    --hash=sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75
 
 # pins.txt: needed by playwright 1.56.0, pyppeteer-ng 2.0.0rc16, which require it, though upstream's list leaves it out
 pyee==13.0.1 \
