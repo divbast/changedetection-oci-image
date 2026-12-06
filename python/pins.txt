@@ -29,7 +29,7 @@ arrow==1.4.0
 attrs==26.1.0
 
 # upstream leaves it unpinned: authlib>=1.9.8,<2.0
-authlib==1.9.10
+authlib==1.9.11
 
 # upstream leaves it unpinned: beautifulsoup4<=4.15.0,>=4.15.0
 beautifulsoup4==4.15.0
