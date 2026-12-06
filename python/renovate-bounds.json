@@ -1107,7 +1107,7 @@
       "allowedVersions": "<2.0,>=1.0.0,>=1.2.2"
     },
     {
-      "description": "python-engineio: upstream asks for >=4.15.1,<5; python-socketio 5.18.1 requires >=4.15.1.",
+      "description": "python-engineio: upstream asks for >=4.15.1,<5; python-socketio 5.19.0 requires >=4.15.1.",
       "matchManagers": [
         "custom.regex"
       ],
