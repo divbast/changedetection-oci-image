@@ -69,12 +69,12 @@ blinker==1.9.0 \
     --hash=sha256:ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc
 
 # pins.txt: needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
-boto3==1.44.17 \
-    --hash=sha256:ecd7ced3f141b2cbab6cfcf57184f6e4c1ce80983df2c0a89af6bf7902934caf
+boto3==1.44.18 \
+    --hash=sha256:f5a718e7a500dbbaa4a229d64f60f3251f66b1d7923eafc7943ac35ffd156797
 
-# pins.txt: needed by boto3 1.44.17, s3transfer 0.19.3, which require it, though upstream's list leaves it out
-botocore==1.44.17 \
-    --hash=sha256:baea5535b4dbfd2fadfaefcfadffa55846f6884f6284f489787b874c97f0a89d
+# pins.txt: needed by boto3 1.44.18, s3transfer 0.19.3, which require it, though upstream's list leaves it out
+botocore==1.44.18 \
+    --hash=sha256:300bc45095e810c5d915cefacdd6ea9ef786fe566aa4e221bf0449b4e0e95076
 
 # pins.txt: upstream leaves it unpinned (>=1.2.1,<2); built from source
 brotli==1.2.1 \
