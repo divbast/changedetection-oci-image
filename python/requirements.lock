@@ -521,8 +521,8 @@ python-engineio==4.15.1 \
     --hash=sha256:745cb3c07701c719a2906439a00b67e44ef042904036568530a2c3a8cf18c89a
 
 # pins.txt: upstream leaves it unpinned (>=5.18.1,<6)
-python-socketio==5.18.1 \
-    --hash=sha256:e768c473842be811f6dd24bd0a49cd0d4a0c994182e3eba23cc9d1489c7a697e
+python-socketio==5.19.0 \
+    --hash=sha256:23146e7f687f9c2e4e33f0daa0c46a21a57173c3b4d4e3193a99a0421e42c856
 
 # pins.txt: upstream leaves it unpinned
 pytz==2026.6 \
