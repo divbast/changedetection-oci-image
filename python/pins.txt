@@ -524,7 +524,7 @@ ninja==1.13.2
 scikit-build-core==1.1.2
 
 # builds opencv-python-headless from source
-scikit-build==0.19.1
+scikit-build==1.0.0
 
 # builds opencv-python-headless from source, for scikit-build
 distro==1.9.0
