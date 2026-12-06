@@ -517,8 +517,8 @@ python-dotenv==1.2.4 \
     --hash=sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc
 
 # pins.txt: upstream leaves it unpinned (>=4.15.1,<5)
-python-engineio==4.15.1 \
-    --hash=sha256:745cb3c07701c719a2906439a00b67e44ef042904036568530a2c3a8cf18c89a
+python-engineio==4.15.2 \
+    --hash=sha256:42a24b72c30de9215e2903abce93133755be0bb414a69670f39fa64778e83917
 
 # pins.txt: upstream leaves it unpinned (>=5.18.1,<6)
 python-socketio==5.19.0 \
