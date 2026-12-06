@@ -365,7 +365,7 @@ python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 
 # upstream leaves it unpinned: python-engineio>=4.15.1,<5
-python-engineio==4.15.1
+python-engineio==4.15.2
 
 # upstream leaves it unpinned: python-socketio>=5.18.1,<6
 python-socketio==5.19.0
