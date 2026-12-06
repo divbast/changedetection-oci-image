@@ -321,8 +321,8 @@ linkify-it-py==2.2.0 \
     --hash=sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443
 
 # pins.txt: upstream leaves it unpinned (>=1.106.2); built from source
-litellm==1.111.1 \
-    --hash=sha256:0b89e1c46d07b7f4709e27fffcb5a71efda3131578db20177c44023873b25ecd
+litellm==1.112.1 \
+    --hash=sha256:44761391e8808dea2694667f97695293ca1ccdc4209e9f9219c0b27b76e2fd22
 
 # pins.txt: upstream leaves it unpinned
 loguru==0.8.0 \
