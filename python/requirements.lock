@@ -249,8 +249,8 @@ hyperframe==6.1.0 \
     --hash=sha256:b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5
 
 # pins.txt: needed by anyio 4.16.0, httpx 0.29.0, httpx2 2.16.2, requests 2.34.2, trio 0.35.0, yarl 1.25.1, which require it, though upstream's list leaves it out
-idna==3.20 \
-    --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+idna==3.21 \
+    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
 
 # pins.txt: needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
 importlib-metadata==8.9.0 \
