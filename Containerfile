@@ -31,8 +31,8 @@ ARG PLAYWRIGHT_CORE_SHA512=86eb6b6b29f29f7d45f8189f99ef8fb3d56ae7d84ab940b3ec7d6
 # fails if they differ. Its version is also the Python the locks are
 # generated for. CI verifies its signature by Docker before anything is
 # built, as it does every stage's image below.
-ARG RUNTIME_IMAGE=dhi.io/python:3.15.2-debian13@sha256:e8b42dfa624fca10140536ae2244c711c772f8fd03ee2f860bfb482299a05f1d
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:f1e7def2527bba3205749c11b13b401c5ec2e0bd3ef91f71be380c0e64a95ae0
+ARG RUNTIME_IMAGE=dhi.io/python:3.15.2-debian13@sha256:404f224b8cd786c97582f346b37ad4ad4db88adf50854a2806f491a5b9e5d23f
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5a79974fe4718f254587af336b5d3e96ba8
 # DHI's Node, on which Playwright's driver runs: its binary, at
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
