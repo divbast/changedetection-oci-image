@@ -597,7 +597,7 @@ RUN --network=none while read -r f; do \
 
 # The image's own command: PID 1 around changedetection.io's Python, and
 # the HEALTHCHECK's probe. Static, on the standard library alone.
-FROM dhi.io/golang:1.27.4-debian13-dev@sha256:9a8a57d2e4e8b8539d502f819a8fd9d2827b2fe9da344b0d9a10ecff708165cf AS probe
+FROM dhi.io/golang:1.27.5-debian13-dev@sha256:add235f8af7655d3fe477a814b428828dbf21ed0e201953fa3785603e97ab221 AS probe
 ARG CHANGEDETECTION_VERSION
 WORKDIR /src
 # The root module, which requires nothing, so the build needs no network
