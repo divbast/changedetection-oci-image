@@ -88,26 +88,26 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         binutils=2.44-3+deb13u0+dhi10 \
-        cargo=1.100.1-0 \
+        cargo=1.100.1-1 \
         cmake=3.31.6-2+deb13u0+dhi0 \
-        curl=8.14.1-2+deb13u7+dhi1 \
+        curl=8.14.1-2+deb13u7+dhi2 \
         g++=4:14.2.0-1+deb13u0+dhi0 \
         gcc=4:14.2.0-1+deb13u0+dhi0 \
         git=1:2.47.3-0+deb13u1+dhi4 \
-        gzip=1.13-1+deb13u1+dhi1 \
+        gzip=1.13-1+deb13u1+dhi2 \
         libffi-dev=3.4.8-2+deb13u0+dhi2 \
         libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0 \
         libjq-dev=1.8.2-1+deb13u0+dhi1 \
         libonig-dev=6.9.9-1+deb13u0+dhi2 \
         libpng-dev=1.6.48-1+deb13u6+dhi0 \
-        libssl-dev=3.5.9-1~deb13u1+dhi3 \
+        libssl-dev=3.5.10-1~deb13u1+dhi0 \
         libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3 \
         libxslt1-dev=1.1.35-1.2+deb13u3+dhi2 \
         libyaml-dev=0.2.5-2+deb13u0+dhi3 \
         locales=2.41-12+deb13u5+dhi1 \
         make=4.4.1-2+deb13u0+dhi1 \
         pkgconf=1.8.1-4+deb13u0+dhi1 \
-        rustc=1.100.1-0 \
+        rustc=1.100.1-1 \
         zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
     && rm -rf /var/lib/apt/lists/*
 
