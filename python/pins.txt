@@ -41,10 +41,10 @@ bidict==0.24.1
 blinker==1.9.0
 
 # needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
-boto3==1.44.18
+boto3==1.44.19
 
-# needed by boto3 1.44.18, s3transfer 0.19.3, which require it, though upstream's list leaves it out
-botocore==1.44.18
+# needed by boto3 1.44.19, s3transfer 0.19.3, which require it, though upstream's list leaves it out
+botocore==1.44.19
 
 # upstream leaves it unpinned: brotli>=1.2.1,<2
 brotli==1.2.1
