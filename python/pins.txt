@@ -89,7 +89,7 @@ feedparser==6.0.14
 feedparser-sgmllib==2.1.0
 
 # needed by huggingface-hub 2.5.0, litellm 1.111.1, which require it, though upstream's list leaves it out
-filelock==4.3.2
+filelock==4.3.3
 
 # upstream leaves it unpinned: flask>=3.1,<4
 flask==3.1.3
