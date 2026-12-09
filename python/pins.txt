@@ -154,14 +154,14 @@ html5lib==1.1
 # needed by httpx 0.29.0, which requires it, though upstream's list leaves it out
 httpcore==1.0.9
 
-# needed by httpx2 2.17.1, which requires it, though upstream's list leaves it out
-httpcore2==2.17.1
+# needed by httpx2 2.18.0, which requires it, though upstream's list leaves it out
+httpcore2==2.18.0
 
 # needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
 httpx==0.29.0
 
 # needed by huggingface-hub 2.5.0, openai 3.60.0, which require it, though upstream's list leaves it out
-httpx2==2.17.1
+httpx2==2.18.0
 
 # needed by litellm 1.111.1, tokenizers 0.23.3, which require it, though upstream's list leaves it out
 huggingface-hub==2.6.0
