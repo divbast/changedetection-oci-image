@@ -104,7 +104,7 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
         libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3 \
         libxslt1-dev=1.1.35-1.2+deb13u3+dhi2 \
         libyaml-dev=0.2.5-2+deb13u0+dhi3 \
-        locales=2.41-12+deb13u5+dhi1 \
+        locales=2.41-12+deb13u6+dhi0 \
         make=4.4.1-2+deb13u0+dhi1 \
         pkgconf=1.8.1-4+deb13u0+dhi1 \
         rustc=1.100.1-1 \
