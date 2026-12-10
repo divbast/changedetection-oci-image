@@ -386,7 +386,7 @@ rapidfuzz==3.14.7
 rdflib==7.6.0
 
 # upstream leaves it unpinned: regex>=2026.11.15
-regex==2026.12.2
+regex==2026.12.6
 
 # upstream leaves it unpinned: requests[socks]
 requests==2.34.2
