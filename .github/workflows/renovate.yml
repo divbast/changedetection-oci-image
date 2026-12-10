@@ -9,12 +9,11 @@
 name: renovate
 
 on:
-  # Every morning. This cron is Renovate's only clock: the preset sets no
+  # Every 6 hours. This cron is Renovate's only clock: the preset sets no
   # schedule of its own, so a run GitHub starts late still opens its pull
-  # requests instead of finding itself outside a window. 18:25 UTC is 05:25
-  # in Melbourne under daylight saving, 04:25 outside it.
+  # requests instead of finding itself outside a window.
   schedule:
-    - cron: '25 18 * * *'
+    - cron: '25 0,6,12,18 * * *'
   # A tick on the Dependency Dashboard takes effect now, not tomorrow.
   issues:
     types: [edited]
@@ -41,7 +40,7 @@ permissions: {}
 jobs:
   renovate:
     name: renovate
-    uses: divbast/ci/.github/workflows/renovate.yml@9fd27bfc27a20a5761b34d6a37ecb10cfe2b7dcd # v5.29.0
+    uses: divbast/ci/.github/workflows/renovate.yml@9621a7fe4d6dc62a401f94f772040abfbd27b754 # v7.0.0
     with:
       automerge: ${{ vars.CHANGEDETECTION_AUTOMERGE == 'enabled' }}
       # The DHI login, without which dhi.io answers nothing: Renovate looks
