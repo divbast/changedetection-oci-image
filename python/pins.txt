@@ -218,7 +218,7 @@ jsonschema-specifications==2025.9.1
 jstyleson==0.0.2
 
 # needed by openapi-spec-validator 0.8.5, which requires it, though upstream's list leaves it out
-lazy-object-proxy==1.13.0
+lazy-object-proxy==1.13.1
 
 # upstream leaves it unpinned: linkify-it-py
 linkify-it-py==2.2.0
