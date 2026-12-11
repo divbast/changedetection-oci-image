@@ -6,7 +6,8 @@
 Run by the venv's own Python, with -I: what changedetection.io imports
 must load, each package built from source must have built its compiled
 modules and load them, OpenCV must hold only the modules it was built
-for and compare screenshots, Playwright must be the release the
+for and compare screenshots, litellm must serve the cost map the build
+fetched, Playwright must be the release the
 Containerfile builds and run its driver on DHI's Node, every package's
 requirements must be met, the venv must hold no pip, setuptools or wheel,
 and every source file must have its bytecode. Every failure is printed,
@@ -288,6 +289,30 @@ def check_playwright(version: str, driver: str, node: str, fail: Callable[[str],
     return f"Playwright {repo.version}, its driver {driver} on DHI's Node {node}"
 
 
+def check_cost_map(path: pathlib.Path, fail: Callable[[str], None]) -> str:
+    """Check litellm serves the cost map at path, compiled in, and its loader takes it as it takes a fetched map."""
+    costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
+    constants = importlib.import_module("litellm.constants")
+    native = importlib.import_module("litellm.rust_bridge._native")
+    body = path.read_bytes()
+    source = costs.get_model_cost_map_source_info()
+    if source["source"] != "local" or not source["is_env_forced"]:
+        fail(f"litellm loaded its cost map from {source['source']} {source['url']}, not its own copy")
+    if source["source_revision"] != costs.git_blob_id(body):
+        fail(f"the cost map compiled into litellm is not {path}: it is git blob {source['source_revision']}")
+    if costs.GetModelCostMap.read_local_model_cost_map_bytes() != body:
+        fail(f"litellm/model_prices_and_context_window_backup.json is not {path}")
+    loader = native.NativeModelCostMap.bundled(
+        min_model_count=constants.MODEL_COST_MAP_MIN_MODEL_COUNT,
+        max_shrink_ratio=constants.MODEL_COST_MAP_MAX_SHRINK_RATIO,
+    )
+    installed = loader.install(body, None)
+    if isinstance(installed, native.NativeRejected):
+        fail(f"litellm refuses {path} as a cost map: {installed.reason}")
+        return f"litellm refuses {path}"
+    return f"litellm serves the cost map fetched at the build, {installed.model_count} models, compiled in"
+
+
 def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
     """Check each installed package's requirements are met, as pip check reads them, with no extra."""
     requirements = importlib.import_module("packaging.requirements")
@@ -330,6 +355,12 @@ def main() -> int:
         required=True,
         help="the pip options file the fetch stage writes, whose --no-binary line is PYTHON_FROM_SOURCE",
     )
+    parser.add_argument(
+        "--cost-map",
+        type=pathlib.Path,
+        required=True,
+        help="litellm's model cost map the fetch stage downloaded, which the build compiled into litellm",
+    )
     parser.add_argument("--playwright", required=True, help="the playwright-python release the Containerfile builds")
     parser.add_argument("--driver", required=True, help="the playwright-core release its driver is")
     parser.add_argument("--node", required=True, help="the release of DHI's Node the driver runs on")
@@ -350,6 +381,7 @@ def main() -> int:
     checks: list[Callable[[], str]] = [
         lambda: check_compiled(args.formats, fail),
         lambda: check_opencv(fail),
+        lambda: check_cost_map(args.cost_map, fail),
         lambda: check_playwright(args.playwright, args.driver, args.node, fail),
         lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), fail),
         lambda: check_bytecode(args.bytecode, fail),

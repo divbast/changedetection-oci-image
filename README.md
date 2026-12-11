@@ -376,6 +376,8 @@ It sets these for changedetection.io:
 | `LC_ALL` | `en_US.UTF-8` | as upstream's image sets it; prices and numbers on the pages still follow each visitor's language |
 | `TMPDIR` | `/tmp` | temporary files go to the tmpfs |
 | `PYTHONDONTWRITEBYTECODE`, `PYTHONUNBUFFERED` | `1` | the root is read-only, and the code was compiled when the image was built; each log line reaches the engine at once |
+| `LITELLM_LOCAL_MODEL_COST_MAP` | `True` | the LLM library uses the price list built into the image, never fetching it from GitHub; set `False` to have it fetched, as `LITELLM_FETCH_PRICING_FROM_GITHUB=true` alone no longer does here: see [What the app contacts on its own](#what-the-app-contacts-on-its-own) |
+| `HF_XET_LOG_DEST` | `/dev/null` | hf-xet, a library the LLM library brings, would otherwise try to write a log file in the read-only home folder and print that it cannot each time it loads |
 
 Every other variable keeps upstream's meaning and default, such as
 `BASE_URL`, `SALTED_PASS`, `HIDE_REFERER`, `FETCH_WORKERS`,
@@ -412,9 +414,14 @@ otherwise.
   if you do not want them.
 - **No version check.** The image turns it off, as
   [Settings](#settings) says.
-- **No LLM price list.** The LLM library changedetection.io uses can
-  fetch its price list from GitHub; changedetection.io turns that off
-  unless you set `LITELLM_FETCH_PRICING_FROM_GITHUB=true`.
+- **No LLM price list.** The LLM library changedetection.io uses,
+  litellm, can fetch its list of model prices and limits from GitHub.
+  The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so it uses the list
+  built into it instead, which the image's build downloads from the same
+  address, so the list is as new as the image. Because litellm's own
+  setting wins, changedetection.io's `LITELLM_FETCH_PRICING_FROM_GITHUB=true`
+  does not turn the fetch back on here; set
+  `LITELLM_LOCAL_MODEL_COST_MAP=False` to have it.
 
 Everything else it connects to is what you set up: the pages you watch,
 their icons, your notification services, your proxies, an LLM service,
@@ -608,7 +615,11 @@ Docker Hardened Images' libraries, except where a package ships
 only pure Python, and tiktoken, whose source release carries no list of
 the Rust code it builds with, and which comes as PyPI's compiled wheels
 instead. Every package is locked by sha256 in `uv.lock`, and each file
-is checked against it when it is downloaded.
+is checked against it when it is downloaded. One file is not locked, on
+purpose: litellm's list of model prices and limits, which the build
+downloads from litellm's own address each time it runs and builds into
+litellm, in place of the copy its release carries, so the image's list is
+as new as the image; the build fails unless litellm loads it.
 Playwright is built from its release tag, and runs its driver on Docker
 Hardened Images' Node. `pdftohtml`, which reads PDF watches, comes from
 divbast's own build of poppler. Every image the build uses is pinned by

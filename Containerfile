@@ -45,6 +45,16 @@ ARG NODE_IMAGE=dhi.io/node:24.23.0-debian13@sha256:39abd6f77768d1ff7de438c9eaee1
 # comes as its wheel. go run ./cmd/divbast-pins writes it from uv.lock,
 # and its -check fails when it is stale.
 ARG PYTHON_FROM_SOURCE=aiohttp,brotli,cffi,chardet,charset-normalizer,cryptography,feedgen,frostwork,frozenlist,gevent,greenlet,hf-xet,jiter,jq,jstyleson,lazy-object-proxy,litellm,lxml,markupsafe,multidict,numpy,opencv-python-headless,orjson,pillow,propcache,psutil,pydantic-core,pyyaml,rapidfuzz,regex,rpds-py,tokenizers,websockets,yarl,zope-interface
+# litellm's model cost map, the models' prices and limits, from the URL
+# litellm itself fetches it from (the default of its
+# LITELLM_MODEL_COST_MAP_URL, which the deps stage checks the locked
+# release still names). It is deliberately unpinned: the fetch stage
+# downloads it at every build, so the copy the image serves is as new as
+# the build, and the publishing builds restore no cache. The deps stage
+# compiles it into litellm in place of the copy litellm's source release
+# carries, and the image sets LITELLM_LOCAL_MODEL_COST_MAP=True, so litellm
+# serves it and never fetches the map itself.
+ARG LITELLM_COST_MAP_URL=https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
 # The licences of everything the image ships beyond the runtime: this
 # repository's, changedetection.io's, Go's, which PID 1 is built with,
 # each Python package's and the crates their SBOMs list, the npm packages
@@ -122,6 +132,7 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
 # daily slot.
 FROM toolchain AS fetch
 ARG PYTHON_FROM_SOURCE
+ARG LITELLM_COST_MAP_URL
 COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock /src/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -167,6 +178,18 @@ RUN retry() { \
         echo "${sdist##*/}: the crates of ${dir}Cargo.lock"; \
     done; \
     rm -rf /tmp/sdist
+# litellm's model cost map, at LITELLM_COST_MAP_URL, unpinned, as its
+# ARG says, with the same three retries. A file that is not a JSON object
+# with entries fails here; the libcheck stage then has litellm itself
+# load it, as it loads a map it fetches.
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    [[ "${LITELLM_COST_MAP_URL}" == https://* ]]; \
+    retry curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o /src/cost-map.json "${LITELLM_COST_MAP_URL}"; \
+    python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], "rb")); sys.exit(0 if isinstance(m, dict) and m else f"{sys.argv[1]}: not a JSON object with entries")' \
+        /src/cost-map.json
 
 # The Python packages: the pure ones from their wheels, and those with C or
 # Rust code built here from their source releases, against DHI's
@@ -198,9 +221,10 @@ RUN retry() { \
 # compiles against numpy. Each build of a subset takes its packages' own
 # entries of the app's set, so pip still holds each to its sha256s.
 FROM toolchain AS deps
+ARG LITELLM_COST_MAP_URL
 COPY --from=fetch /dl /dl
 COPY --from=fetch /cargo /cargo
-COPY --from=fetch /src/app.txt /src/build.txt /src/build-jq.txt /src/build-litellm.txt /src/formats.txt /src/
+COPY --from=fetch /src/app.txt /src/build.txt /src/build-jq.txt /src/build-litellm.txt /src/formats.txt /src/cost-map.json /src/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV CARGO_HOME=/cargo \
     CARGO_NET_OFFLINE=true \
@@ -281,7 +305,18 @@ RUN --network=none python3 -m venv /opt/build-jq \
     && JQPY_USE_SYSTEM_LIBS=1 PATH="/opt/build-jq/bin:${PATH}" /opt/build-jq/bin/pip wheel --no-index --find-links /dl --no-deps \
         --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/jq.txt \
     && rm -rf /tmp/jq.txt /opt/build-jq
-# litellm, in its own venv, with the maturin it asks for.
+# litellm, in its own venv, with the maturin it asks for, from its source
+# release unpacked, so that it carries the cost map the fetch stage
+# downloaded: the archive's sha256 must be one uv.lock holds for it, as
+# pip would check, and the release must still name LITELLM_COST_MAP_URL
+# as where it fetches the map. The map replaces both copies the release
+# carries: model_prices_and_context_window.json at its top, which its
+# native module compiles in and serves under
+# LITELLM_LOCAL_MODEL_COST_MAP=True, and
+# litellm/model_prices_and_context_window_backup.json, which its Python
+# reads. pip writes the wheel's RECORD from what it builds, so the new
+# file's sha256 is the one it records; check-imports.py proves litellm
+# serves the map.
 RUN --network=none python3 -m venv /opt/build-litellm \
     && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt \
     && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build-litellm.txt \
@@ -289,9 +324,22 @@ RUN --network=none python3 -m venv /opt/build-litellm \
         '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name == "litellm" } keep' \
         /src/app.txt >/tmp/litellm.txt \
     && test "$(grep -c '^litellm==' /tmp/litellm.txt)" = 1 \
+    && version=$(sed -n 's/^litellm==\([^ ;]*\).*/\1/p' /tmp/litellm.txt) \
+    && sdist="/dl/litellm-${version}.tar.gz" \
+    && sum=$(sha256sum "${sdist}" | cut -d ' ' -f 1) \
+    && grep -qF -- "--hash=sha256:${sum}" /tmp/litellm.txt \
+    && install -d /tmp/litellm \
+    && tar -xzf "${sdist}" -C /tmp/litellm \
+    && src="/tmp/litellm/litellm-${version}" \
+    && grep -qF "\"${LITELLM_COST_MAP_URL}\"" "${src}/litellm/__init__.py" \
+    && test -f "${src}/model_prices_and_context_window.json" \
+    && test -f "${src}/litellm/model_prices_and_context_window_backup.json" \
+    && cp /src/cost-map.json "${src}/model_prices_and_context_window.json" \
+    && cp /src/cost-map.json "${src}/litellm/model_prices_and_context_window_backup.json" \
     && PATH="/opt/build-litellm/bin:${PATH}" /opt/build-litellm/bin/pip wheel --no-index --find-links /dl --no-deps \
-        --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/litellm.txt \
-    && rm -rf /tmp/litellm.txt /opt/build-litellm
+        --no-build-isolation --check-build-dependencies -w /wheels "${src}" \
+    && test -f "/wheels/litellm-${version}-"*.whl \
+    && rm -rf /tmp/litellm.txt /tmp/litellm /opt/build-litellm
 
 # Playwright, from playwright-python's tag, by commit, which git checks
 # against its hash; the tag is asked for separately, peeled if it is ever
@@ -546,7 +594,8 @@ EOF
 # venv must hold: changedetection.io's imports load; each package built
 # from source loads its compiled modules, and tiktoken its from PyPI's
 # wheel; OpenCV holds the modules asked for alone, with no FFmpeg and no
-# bundled code, and compares two screenshots;
+# bundled code, and compares two screenshots; litellm serves the cost
+# map the fetch stage downloaded, compiled in, and its own loader takes it;
 # Playwright is PLAYWRIGHT_VERSION, and its driver runs DHI's Node of
 # NODE_IMAGE's release; every package's requirements are met; the venv
 # holds no pip, setuptools or wheel; and every source file has its
@@ -568,7 +617,7 @@ COPY --from=app /app /check/app
 COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
-COPY --from=fetch /src/formats.txt /check/tmp/
+COPY --from=fetch /src/formats.txt /src/cost-map.json /check/tmp/
 COPY build/check-imports.py /check/tmp/
 COPY build/check-licences.py build/licences.json /tmp/licences/
 COPY --from=sbom /out/sbom.cdx.json /tmp/licences/
@@ -609,8 +658,8 @@ RUN --network=none while read -r f; do \
     echo "${files} ELF files find every library they need"; \
     node=${NODE_IMAGE#*:}; \
     node=${node%%-*}; \
-    chroot /check /tmp/env HOME=/tmp LITELLM_LOCAL_MODEL_COST_MAP=True /app/venv/bin/python -I -B /tmp/check-imports.py \
-        --formats /tmp/formats.txt --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
+    chroot /check /tmp/env HOME=/tmp LITELLM_LOCAL_MODEL_COST_MAP=True HF_XET_LOG_DEST=/dev/null /app/venv/bin/python -I -B /tmp/check-imports.py \
+        --formats /tmp/formats.txt --cost-map /tmp/cost-map.json --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
         /app/venv/lib /app/changedetectionio /app/changedetection.py; \
     chroot /check "${interp}" /usr/local/bin/pdftohtml -v >/tmp/pdftohtml 2>&1 || true; \
     cat /tmp/pdftohtml; \
@@ -666,12 +715,22 @@ COPY --from=probe --chown=65532:65532 /out/datastore /datastore
 # which users may turn on with DISABLE_VERSION_CHECK=false. Playwright
 # needs nothing set: the app only connects to a browser over
 # PLAYWRIGHT_DRIVER_URL, which never looks for a browser of Playwright's
-# own, and never fetches one.
+# own, and never fetches one. litellm serves the model cost map the build
+# compiled into it (LITELLM_COST_MAP_URL, above), and never fetches the
+# map from GitHub when the app imports it. hf-xet, which
+# huggingface_hub brings, writes its own log lines to /dev/null: by
+# default it opens a log file under $HOME, which is read-only, and prints
+# that it cannot to stdout each time it is imported. The empty value its
+# documentation gives for logging to the console is read as unset by
+# hf-xet 1.8.0, and its file logging is at INFO. Its errors still reach
+# the app as Python exceptions.
 ENV LC_ALL=en_US.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TMPDIR=/tmp \
-    DISABLE_VERSION_CHECK=true
+    DISABLE_VERSION_CHECK=true \
+    LITELLM_LOCAL_MODEL_COST_MAP=True \
+    HF_XET_LOG_DEST=/dev/null
 
 # The licences label is LICENSES, above, which libcheck held to what the
 # image ships. The SBOM label is what ci's scan reads. The plugin recipe

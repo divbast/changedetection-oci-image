@@ -225,6 +225,24 @@ the same machine.
   `pyproject.toml`'s `override-dependencies` drops it, from
   `python/sources.toml`'s `drop`; any other answer of pip's fails.
   `python/pipcheck_test.go` runs it against a stand-in pip
+- **litellm's model cost map is fetched at every build, unpinned, by
+  decision**, so the copy the image serves is as new as the build: the
+  fetch stage downloads `LITELLM_COST_MAP_URL`, litellm's own default
+  `LITELLM_MODEL_COST_MAP_URL`, with three retries; the deps stage checks
+  the litellm source release against `uv.lock`'s sha256s and that it still
+  names that URL, puts the map in place of both copies it carries (the
+  top-level JSON its native module compiles in, and the package's backup
+  JSON), and builds the wheel from that tree; `check-imports.py`
+  (`check_cost_map`) proves litellm serves it, compiled in, and that its
+  own loader takes it as it takes a fetched map. No lock or `-check`
+  holds it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
+  litellm never fetches it at import; since litellm's switch wins over
+  upstream's `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
+  `LITELLM_LOCAL_MODEL_COST_MAP=False`, as the README says. The image
+  also sets `HF_XET_LOG_DEST=/dev/null`: hf-xet otherwise tries a log
+  file under the read-only `$HOME` and prints that it cannot, and
+  hf-xet 1.8.0 reads the empty value its documentation gives for the
+  console as unset
 - **Playwright's tags bound Renovate.** `python/renovate-bounds.json`, a
   preset `renovate.json` extends, holds playwright-python's tags to the
   range upstream's Dockerfile asks of `playwright` (`PlaywrightTags`),
