@@ -373,8 +373,8 @@ oauthlib==4.0.1 \
     --hash=sha256:498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61
 
 # pins.txt: needed by litellm 1.111.1, which requires it, though upstream's list leaves it out
-openai==3.65.0 \
-    --hash=sha256:953c1ec4eb649e41f34fce91cba613b92179bcd2d2eda63cf039f6697ac1215c
+openai==3.66.0 \
+    --hash=sha256:8c7436cd737cc08dc33f6154f284065ebed17643ece9558982efa908fb76e794
 
 # pins.txt: upstream leaves it unpinned (~=0.23)
 openapi-core==0.23.1 \
