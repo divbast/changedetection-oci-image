@@ -209,8 +209,8 @@ h2==4.4.1 \
     --hash=sha256:0e25f1462b23c9cb82d9eb02e28bc706dac2a68cb457c6a0d74d63c8a2a5d0e6
 
 # pins.txt: needed by huggingface-hub 2.5.0, which requires it, though upstream's list leaves it out; built from source
-hf-xet==1.8.0 \
-    --hash=sha256:10ed23b51dacf7917d64f335c25048deb470efa755e9989b218fc0531386138e
+hf-xet==1.8.2 \
+    --hash=sha256:bc5440eace7757dd6353bc93e55f8b22e3c3903f26373440fb70032758f0887f
 
 # pins.txt: needed by h2 4.4.1, which requires it, though upstream's list leaves it out
 hpack==4.2.0 \
