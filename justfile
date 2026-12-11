@@ -93,8 +93,10 @@ python-lint:
 # modules: when ci changes one of those, the copy here must follow it, in
 # the pull request that moves the pin.
 
-# Every Go gate but the tests, in both modules, and the two modules in step
-go-lint:
+# Every Go gate but the tests, in both modules, and the two modules in step.
+# ci-checkout-copy is ci's gate, which this copy of go-lint keeps: it fails
+# unless cmd/divbast-ci-checkout/main.go is ci's, byte for byte.
+go-lint: ci-checkout-copy
     go run ./cmd/modsync -check
     go build ./...
     go vet ./...

@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The Debian packages the Containerfile's build stages install or download
+# from Docker Hardened Images' own repository, each the root of a stage, as
+# name=version. divbast/ci's divbast-apt-lock resolves every stage, for
+# amd64 and arm64, into apt.lock.json, each package at its exact build and
+# with its .deb's sha256, and each stage installs or downloads exactly
+# that list with ci's apt-locked. After any change here, run
+# `go -C .ci run ./cmd/divbast-apt-lock -C ..` with DHI_USERNAME and
+# DHI_TOKEN set; `just lint` fails until the lock is apt.toml's. Renovate
+# moves the roots, the images and the index date, and regenerates the lock
+# in the same pull request. Each image must be its stage's FROM (here, the
+# Containerfile's ARG default that FROM names).
+
+[index]
+url = "https://dhi.io/deb/debian/main"
+suite = "trixie"
+date = "20261210205556"
+
+[[stage]]
+name = "toolchain"
+image = "dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5a79974fe4718f254587af336b5d3e96ba8"
+kind = "install"
+packages = [
+  "binutils=2.44-3+deb13u0+dhi10",
+  "cargo=1.100.1-1",
+  "cmake=3.31.6-2+deb13u0+dhi0",
+  "curl=8.14.1-2+deb13u7+dhi2",
+  "g++=4:14.2.0-1+deb13u0+dhi0",
+  "gcc=4:14.2.0-1+deb13u0+dhi0",
+  "git=1:2.47.3-0+deb13u1+dhi4",
+  "gzip=1.13-1+deb13u1+dhi2",
+  "libffi-dev=3.4.8-2+deb13u0+dhi2",
+  "libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0",
+  "libjq-dev=1.8.2-1+deb13u0+dhi1",
+  "libonig-dev=6.9.9-1+deb13u0+dhi2",
+  "libpng-dev=1.6.48-1+deb13u6+dhi0",
+  "libssl-dev=3.5.10-1~deb13u1+dhi0",
+  "libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3",
+  "libxslt1-dev=1.1.35-1.2+deb13u3+dhi2",
+  "libyaml-dev=0.2.5-2+deb13u0+dhi3",
+  "locales=2.41-12+deb13u6+dhi0",
+  "make=4.4.1-2+deb13u0+dhi1",
+  "pkgconf=1.8.1-4+deb13u0+dhi1",
+  "rustc=1.100.1-1",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# The libraries the image ships beyond the runtime's own, downloaded and
+# unpacked by the runtimelibs stage. Resolved against the runtime's
+# installed packages, so only what the runtime lacks is locked.
+[[stage]]
+name = "runtimelibs"
+image = "dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5a79974fe4718f254587af336b5d3e96ba8"
+status_image = "dhi.io/python:3.15.2-debian13@sha256:404f224b8cd786c97582f346b37ad4ad4db88adf50854a2806f491a5b9e5d23f"
+kind = "download"
+packages = [
+  "libgcrypt20=1.11.0-7+deb13u1+dhi1",
+  "libgpg-error0=1.51-4+deb13u0+dhi2",
+  "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0",
+  "libjq1=1.8.2-1+deb13u0+dhi1",
+  "libonig5=6.9.9-1+deb13u0+dhi2",
+  "libpng16-16t64=1.6.48-1+deb13u6+dhi0",
+  "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3",
+  "libxslt1.1=1.1.35-1.2+deb13u3+dhi2",
+]

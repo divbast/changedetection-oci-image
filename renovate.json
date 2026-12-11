@@ -49,14 +49,6 @@
       "managerFilePatterns": ["/^python/pins\\.txt$/"],
       "matchStrings": ["# builds (?<depType>[A-Za-z0-9][A-Za-z0-9._-]*) alone[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
       "datasourceTemplate": "pypi"
-    },
-    {
-      "customType": "regex",
-      "description": "The DHI packages the Containerfile pins, each name=version on a line of its own, to Docker Hardened Images' own build: those the toolchain stage installs, and the libraries the runtimelibs stage downloads, which ship. Each is from DHI's own Debian repository, the one the stages' apt reads alone, whose amd64 and arm64 indexes carry the same versions. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
-      "managerFilePatterns": ["/^Containerfile$/"],
-      "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
-      "datasourceTemplate": "deb",
-      "registryUrlTemplate": "https://dhi.io/deb/debian/main?suite=trixie&components=main&binaryArch=amd64"
     }
   ],
   "packageRules": [
@@ -130,14 +122,6 @@
       "matchFileNames": ["Containerfile"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
-    },
-    {
-      "description": "The DHI packages the Containerfile pins, for the build and for the image, move together, in one pull request, and merge once every check passes.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["deb"],
-      "groupName": "DHI packages",
-      "commitMessagePrefix": "build:",
-      "automerge": true
     },
     {
       "description": "The test module follows the root module: after a Go update of the root module, go mod tidy runs, then go run ./cmd/modsync gives test/go.mod the root's version, and test/go.sum the root go.sum's lines, of each module both require, and the pull request commits them with the update. modsync reads the four files and runs go mod edit alone, with no network and no checkout of divbast/ci, which ci's Renovate allows, and runs once for a branch however many updates it holds.",

@@ -127,6 +127,21 @@ the same machine.
   any other value stops merging from the next run. A major of
   `dhi.io/node` waits for approval on the Dependency Dashboard, by
   `renovate.json`'s own rule, as the template's Node layer's does
+- **DHI's Debian packages are locked.** `apt.toml` names, as roots, what
+  the `toolchain` stage installs and the `runtimelibs` stage downloads,
+  and the images each runs in; `apt.lock.json` is written from it by
+  divbast/ci's `divbast-apt-lock` (`go -C .ci run ./cmd/divbast-apt-lock
+  -C ..`, with `DHI_USERNAME` and `DHI_TOKEN` set), each package at its
+  exact build and sha256 for amd64 and arm64, every dependency included.
+  The stages install or download exactly that list with ci's
+  `apt-locked`, which the build gets through the `divbast-ci` build
+  context. Renovate moves the roots, the images and the index date in
+  `apt.toml`, as the DHI packages group of divbast/renovate-config, and
+  regenerates the lock in the same pull request through
+  `go run ./cmd/divbast-ci-checkout`, which is ci's copy, byte for byte,
+  and `just lint` fails when it is not. `just lint` also fails, offline,
+  when the lock is not `apt.toml`'s or the Containerfile names another
+  image than `apt.toml` does
 - **A merge never publishes.** `build.yml`'s daily run is the publishing
   slot, and a manual run of `build` publishes at once. `stall.yml`
   checks each day that updates still flow
@@ -310,6 +325,8 @@ the same machine.
   and `divbast-pins -check`. Needs Docker logged in to dhi.io, for
   `docker build --check`, and the network, for PyPI, GitHub, npm and
   crates.io
+- `go -C .ci run ./cmd/divbast-apt-lock -C ..`: `apt.lock.json` from
+  `apt.toml`, as above; `divbast-apt-lock -check` is part of `just lint`
 - `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`: the
   locks and the Playwright driver's pin, as above
 - `go run ./cmd/modsync`: gives the test module the root module's

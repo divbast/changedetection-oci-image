@@ -69,46 +69,29 @@ FROM ghcr.io/divbast/poppler:changedetection@sha256:ace4c6499e550ab68769113f79bc
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
 # build: it fails on a package DHI has no build of, rather than falling
-# back. Each package is pinned, one name=version a line, to DHI's
-# build, which Renovate's deb manager reads; DHI deletes a superseded
-# build, so a pin can fail the build until Renovate's PR moves it. The
-# C, C++ and Rust compilers; git and curl for the fetches; cmake for
-# OpenCV and RapidFuzz; the headers of the libraries the source builds
-# link, which the runtimelibs stage ships: libxml2 and libxslt for lxml,
-# libjpeg-turbo, libpng and zlib for OpenCV and Pillow, jq's and
-# oniguruma's for jq, and libyaml, which PyYAML's build looks for,
-# though its binding does not build against DHI's
+# back. The packages are apt.toml's toolchain stage, installed by ci's
+# apt-locked at exactly the builds apt.lock.json locks for the
+# architecture, every dependency included, and nothing more:
+# divbast-apt-lock resolves the lock, and Renovate moves apt.toml and
+# regenerates it. The C, C++ and Rust compilers; git and curl for the
+# fetches; cmake for OpenCV and RapidFuzz; the headers of the libraries
+# the source builds link, which the runtimelibs stage ships: libxml2 and
+# libxslt for lxml, libjpeg-turbo, libpng and zlib for OpenCV and Pillow,
+# jq's and oniguruma's for jq, and libyaml, which PyYAML's build looks
+# for, though its binding does not build against DHI's
 # (build/check-imports.py says why); and the locale sources localedef
 # reads. DHI builds
 # no ninja or meson: they come from build.lock. Python's headers come
 # with the image.
 FROM ${TOOLCHAIN_IMAGE} AS toolchain
+ARG TARGETARCH
+# divbast-ci is the named build context ci's builds pass, which hadolint cannot know
+# hadolint ignore=DL3022
+COPY --from=divbast-ci share/apt-lock/apt-locked /usr/local/bin/
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN rm /etc/apt/sources.list.d/debian.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
-        binutils=2.44-3+deb13u0+dhi10 \
-        cargo=1.100.1-1 \
-        cmake=3.31.6-2+deb13u0+dhi0 \
-        curl=8.14.1-2+deb13u7+dhi2 \
-        g++=4:14.2.0-1+deb13u0+dhi0 \
-        gcc=4:14.2.0-1+deb13u0+dhi0 \
-        git=1:2.47.3-0+deb13u1+dhi4 \
-        gzip=1.13-1+deb13u1+dhi2 \
-        libffi-dev=3.4.8-2+deb13u0+dhi2 \
-        libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0 \
-        libjq-dev=1.8.2-1+deb13u0+dhi1 \
-        libonig-dev=6.9.9-1+deb13u0+dhi2 \
-        libpng-dev=1.6.48-1+deb13u6+dhi0 \
-        libssl-dev=3.5.10-1~deb13u1+dhi0 \
-        libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3 \
-        libxslt1-dev=1.1.35-1.2+deb13u3+dhi2 \
-        libyaml-dev=0.2.5-2+deb13u0+dhi3 \
-        locales=2.41-12+deb13u6+dhi0 \
-        make=4.4.1-2+deb13u0+dhi1 \
-        pkgconf=1.8.1-4+deb13u0+dhi1 \
-        rustc=1.100.1-1 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+    && apt-locked install toolchain \
     && rm -rf /var/lib/apt/lists/*
 
 # Every file the locks name, fetched by the URL files.txt gives and checked
@@ -423,8 +406,10 @@ RUN for l in cs_CZ de_DE en_GB en_US es_ES fr_FR id_ID it_IT ja_JP ko_KR pl_PL p
     && install -D -m 0644 /usr/lib/locale/locale-archive /out/usr/lib/locale/locale-archive
 
 # The system libraries the Python packages and Node need beyond the
-# runtime's own, from DHI's repository: each a pinned .deb, unpacked into
-# /out, which the image takes as it is. A runtime has no dpkg to install
+# runtime's own, from DHI's repository: apt.toml's runtimelibs stage, each
+# .deb downloaded by ci's apt-locked at the build and sha256 apt.lock.json
+# locks for the architecture, and unpacked into /out, which the image takes
+# as it is. A runtime has no dpkg to install
 # them, so each package's control file goes to
 # /var/lib/dpkg/status.d/<name>, as DHI lists the runtime's own packages
 # there, and the scanners read it, with its md5sums, the list of its
@@ -437,6 +422,7 @@ RUN for l in cs_CZ de_DE en_GB en_US es_ES fr_FR id_ID it_IT ja_JP ko_KR pl_PL p
 # none is needed: the libraries are found in the loader's default
 # directories.
 FROM toolchain AS runtimelibs
+ARG TARGETARCH
 COPY --from=runtime /var/lib/dpkg/status.d /runtime/var/lib/dpkg/status.d
 COPY --from=node /usr/bin/node /out/usr/bin/node
 COPY --from=node /usr/share/doc/ /tmp/node/doc/
@@ -444,18 +430,8 @@ COPY --from=node /var/lib/dpkg/status.d/ /tmp/node/status.d/
 COPY --from=node /var/lib/dpkg/info/ /tmp/node/info/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 WORKDIR /tmp/debs
-RUN apt-get update; \
+RUN apt-locked download runtimelibs /tmp/debs; \
     install -d /out/var/lib/dpkg/status.d /out/usr/share/doc; \
-    apt-get download \
-        libgcrypt20=1.11.0-7+deb13u1+dhi1 \
-        libgpg-error0=1.51-4+deb13u0+dhi2 \
-        libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0 \
-        libjq1=1.8.2-1+deb13u0+dhi1 \
-        libonig5=6.9.9-1+deb13u0+dhi2 \
-        libpng16-16t64=1.6.48-1+deb13u6+dhi0 \
-        libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi3 \
-        libxslt1.1=1.1.35-1.2+deb13u3+dhi2 \
-        ; \
     for deb in /tmp/debs/*.deb; do \
         name=$(dpkg-deb -f "${deb}" Package); \
         if [[ -e "/runtime/var/lib/dpkg/status.d/${name}" ]]; then \
@@ -482,7 +458,7 @@ RUN apt-get update; \
     done >/tmp/status; \
     if ! apt-get check -o Dir::State::status=/tmp/status >/tmp/check 2>&1; then \
         cat /tmp/check >&2; \
-        echo "ERROR: a runtime package needs one the Containerfile does not download: add it to the list above" >&2; \
+        echo "ERROR: a runtime package needs one apt.lock.json does not download: add it to the runtimelibs stage of apt.toml and regenerate the lock" >&2; \
         exit 1; \
     fi; \
     rm -rf /out/usr/share/man /out/usr/share/lintian /out/usr/share/bug /tmp/debs/*.deb /tmp/status /tmp/check /tmp/ctl /tmp/node /var/lib/apt/lists/*; \

@@ -40,11 +40,12 @@ permissions: {}
 jobs:
   renovate:
     name: renovate
-    uses: divbast/ci/.github/workflows/renovate.yml@9621a7fe4d6dc62a401f94f772040abfbd27b754 # v7.0.0
+    uses: divbast/ci/.github/workflows/renovate.yml@6d3a075cd25523fdf766eab87147aff21b5e140e # v7.6.0
     with:
       automerge: ${{ vars.CHANGEDETECTION_AUTOMERGE == 'enabled' }}
       # The DHI login, without which dhi.io answers nothing: Renovate looks
-      # up the pins of Docker Hardened Images with it. An app whose
+      # up the pins of Docker Hardened Images with it, and divbast-apt-lock
+      # pulls the images it resolves apt.lock.json in. An app whose
       # divbast/infra entry has no dhi = true reads both empty, and
       # Renovate runs with no host rule.
       dhi-username: ${{ vars.DHI_USERNAME }}
