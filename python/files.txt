@@ -35,7 +35,6 @@ f647364ba9ec10ba830cac041b781083ca68244cfc0810a68a702e687ad4eb42 https://files.p
 381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231 https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl
 3ede829ed8d842f6cd48fc7081d7a41001a56f1f38603f9d49bf3020d59a31ad https://files.pythonhosted.org/packages/2d/f5/c831fac6cc817d26fd54c7eaccd04ef7e0288806943f7cc5bbf69f3ac1f0/frozenlist-1.8.0.tar.gz
 3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab https://files.pythonhosted.org/packages/2e/29/69cfbb602cd91690c55d38ba9fe53e6a7e76a6fa647bf38f19c138d25449/wheel-0.48.0-py3-none-any.whl
-10ed23b51dacf7917d64f335c25048deb470efa755e9989b218fc0531386138e https://files.pythonhosted.org/packages/2f/18/d91c20f815df6cc496a5d0ad8db6d274dad5c0cfcd59babfa2440a9aba44/hf_xet-1.8.0.tar.gz
 8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17 https://files.pythonhosted.org/packages/30/81/0da8afb52a71d0a4f2bd3152357b1a441e393b286374802b9d3addab4ab5/trove_classifiers-2026.9.21.13-py3-none-any.whl
 f9d20f7302ce3dc3639b3f75c3b3e146f3b22409a6b4513c1f0bd6dbdfcbd8c1 https://files.pythonhosted.org/packages/31/6d/7ed856edfb60d4a4ab22850ed84cb90351af54dea5ee17d605187e3ba640/aenum-2.2.6-py3-none-any.whl
 8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl
@@ -69,6 +68,7 @@ b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5 https://files.p
 646e3d09491a6351a0c82632a09c02cdf70a252e73196b36d8a15ba0a114f0a6 https://files.pythonhosted.org/packages/52/96/5a770e5c461462575474468e5af931cff9de036e7c2b4fea23c1c58d2cbe/pathable-0.5.0-py3-none-any.whl
 e771c5ce06d1415e356078d3bdd68523f284b4ce5419828922b6871e65eda82b https://files.pythonhosted.org/packages/55/8b/5ab7257531a5d830fc8000c476e63c935488d74609b50f9384a643ec0a62/outcome-1.3.0.post0-py2.py3-none-any.whl
 9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7 https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl
+bc5440eace7757dd6353bc93e55f8b22e3c3903f26373440fb70032758f0887f https://files.pythonhosted.org/packages/57/16/670f8c1f11c6ffe28390804cb8e0164fb1db17b263e4a898633b21ef8d8b/hf_xet-1.8.2.tar.gz
 930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02 https://files.pythonhosted.org/packages/57/99/36cd25f9598eef70db97577440a70a360af505f6f01c2338a18d1556079c/meson-1.12.1-py3-none-any.whl
 eb19717fd4e0db6de1aab06f12450ab92144246b257423fe020af5748c0cb89e https://files.pythonhosted.org/packages/59/75/e0e10dc7ed1408c28e03a6cb2d7a407f99320eb953f229d008a7a6d05546/aniso8601-10.0.1-py2.py3-none-any.whl
 c5e28ddd70ebcaeba9af3c2b880933fbfeb108b5e68c9edb84e1b57803091218 https://files.pythonhosted.org/packages/59/a7/189b9c567504a84670cac5375bac7a1a1e2e2de260caae4298bbfc9b3168/jsonpath_ng-1.16.0-py3-none-any.whl

@@ -140,7 +140,7 @@ h11==0.16.0
 h2==4.4.1
 
 # needed by huggingface-hub 2.5.0, which requires it, though upstream's list leaves it out
-hf-xet==1.8.0
+hf-xet==1.8.2
 
 # needed by h2 4.4.1, which requires it, though upstream's list leaves it out
 hpack==4.2.0
