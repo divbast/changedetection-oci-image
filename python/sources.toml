@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# What the image's Python packages are resolved from. go run
+# ./cmd/divbast-pins writes pyproject.toml from this file, the
+# Containerfile's DHI Python, and what upstream's Dockerfile and
+# playwright-python's pyproject.toml ask for, and has uv lock it into
+# uv.lock; just lint fails until both are this file's.
+
+# requirements: changedetection.io's own requirements.txt, at the commit
+# the Containerfile builds. Its requirements, normalised, become the
+# project's dependencies, and uv resolves what they leave out, such as
+# what litellm needs. Renovate's post-upgrade task for changedetection.io
+# runs the command, so the project moves with each release. What
+# upstream's Dockerfile installs beside it, OpenCV in its range, and what
+# playwright-python's pyproject.toml requires, the command adds itself.
+requirements = [
+    "https://raw.githubusercontent.com/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/requirements.txt",
+]
+
+# extra: requirements the image adds to upstream's, each with its reason.
+extra = []
+
+# leave_out: packages upstream's requirements name that the image does not
+# install, each with its reason. One upstream no longer names fails the
+# command, so a stale one is caught.
+leave_out = []
+
+# drop: packages another package requires but never imports, each with
+# its reason. pyproject.toml overrides each with a marker no platform
+# meets, so uv never resolves it and the image does not install it.
+drop = []
+
+# build: the build backends the source releases need, which never ship:
+# the dependency group build, installed into the build venv alone, from
+# their wheels. Each has a lower bound, the oldest release its source asks
+# for, so Renovate's pep621 manager reads it and moves it in uv.lock: one
+# with no version it skips, and would leave to lock file maintenance. The
+# build holds every source build to what its pyproject.toml asks for
+# (--check-build-dependencies), so an upper bound here is one a source
+# release asks for.
+build = [
+    # aiohttp, brotli, cffi, charset-normalizer, cryptography, frozenlist,
+    # gevent, greenlet, jq, lazy-object-proxy, lxml, markupsafe, multidict,
+    # opencv-python-headless, pillow, propcache, psutil, pyyaml, regex,
+    # yarl and zope-interface, and chardet's Cython hook: regex
+    # 2026.12.6's pyproject.toml asks for setuptools>77.0.3, the newest of
+    # their lower bounds, and charset-normalizer 3.5.3's for <84.3. Lift
+    # the <84.3 once charset-normalizer takes a newer setuptools
+    "setuptools>77.0.3,<84.3",
+    # aiohttp and brotli, which name pkgconfig with no version
+    "pkgconfig>=1.6.0",
+    # frozenlist, propcache and yarl, which name expandvars with no
+    # version
+    "expandvars>=1.1.2",
+    # chardet, charset-normalizer, gevent, lxml, numpy and pyyaml: lxml
+    # 6.1.3's pyproject.toml asks for Cython>=3.2.9,<3.3, the narrowest
+    # (charset-normalizer 3.5.3's build hook >=3.2,<3.4, gevent 26.9.0's
+    # >=3.2.4, numpy 2.5.5's >=3.1.0). Lift the <3.3 once lxml takes
+    # Cython 3.3
+    "cython>=3.2.9,<3.3",
+    # cryptography, frostwork, hf-xet, jiter, orjson, pydantic-core,
+    # rpds-py and tokenizers: jiter 0.19.0's and pydantic-core 2.50.5's
+    # pyproject.toml ask for maturin>=1.16.0,<2, the newest lower bound,
+    # and each asks for below 2
+    "maturin>=1.16.0,<2",
+    # numpy 2.5.5's pyproject.toml asks for meson-python>=0.18.0
+    "meson-python>=0.18.0",
+    # numpy, through meson-python 0.22.1, which asks for meson>=1.2.3 on
+    # Python 3.12 and newer
+    "meson>=1.2.3",
+    # numpy, opencv-python-headless and rapidfuzz: meson-python and
+    # scikit-build run ninja as a program, and Docker Hardened Images have
+    # none; meson-python 0.22.1 asks for ninja 1.8.2 or newer
+    "ninja>=1.8.2",
+    # rapidfuzz 3.14.7's pyproject.toml asks for scikit-build-core>=0.11
+    "scikit-build-core>=0.11",
+    # opencv-python-headless 5.1.0.95's pyproject.toml asks for
+    # scikit-build>=0.14.0
+    "scikit-build>=0.14.0",
+    # pillow, which names pybind11 with no version
+    "pybind11>=3.1.0",
+    # jq and zope-interface, which name wheel with no version, and
+    # opencv-python-headless, through scikit-build
+    "wheel>=0.48.0",
+    # opencv-python-headless names packaging with no version; meson-python
+    # 0.22.1 asks for packaging>=23.2
+    "packaging>=23.2",
+    # cffi, built first, whose wheel cryptography's and gevent's builds
+    # then import, names pycparser with no version
+    "pycparser>=3.12",
+    # chardet, which names hatchling with no version; scikit-build-core
+    # 1.1.2's pyproject.toml asks for hatchling>=1.24
+    "hatchling>=1.24",
+    # chardet, which names hatch-vcs with no version; scikit-build-core
+    # 1.1.2's pyproject.toml asks for hatch-vcs>=0.4
+    "hatch-vcs>=0.4",
+    # chardet's mypyc hook, which the build turns on, asks for
+    # hatch-mypyc>=0.16.0 and mypy>=1.19
+    "hatch-mypyc>=0.16.0",
+    "mypy>=1.19",
+    # lazy-object-proxy 1.13.0's pyproject.toml asks for setuptools_scm>=8
+    "setuptools-scm>=8",
+    # chardet and lazy-object-proxy, through setuptools-scm 10.3.4, which
+    # asks for vcs-versioning>=2.5.0.dev0,<3; the bound leaves out the
+    # pre-release, so uv never takes one
+    "vcs-versioning>=2.5.0",
+]
+
+# alone: packages whose source release's [build-system] pins a backend
+# with == at a version build does not take, each with its reason. Each
+# builds in a venv of its own, which takes build's backends, then those
+# its source release pins with == over them, from the group
+# build-<name>, which the command reads from the release the lock holds,
+# so each moves with the package's own pull request. Playwright's group,
+# build-playwright, comes from playwright-python's pyproject.toml at
+# PLAYWRIGHT_COMMIT, the same way.
+alone = [
+    { name = "jq", reason = "jq's pyproject.toml asks for one Cython exactly, older than build's; it is built against DHI's libjq and oniguruma" },
+    { name = "litellm", reason = "litellm's pyproject.toml asks for one maturin exactly, older than build's" },
+]
+
+# wheels: packages the image takes PyPI's compiled wheels of, one for
+# each architecture, rather than building their source releases, each
+# with its reason. Every other package with C or Rust code is built from
+# its source release, against DHI's libraries.
+wheels = [
+    { name = "tiktoken", reason = "its source release carries no Cargo.lock, nor does its tag, so its Rust crates could not be held to one" },
+]

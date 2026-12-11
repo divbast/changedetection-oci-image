@@ -607,7 +607,8 @@ from its source release inside the build, with no network, against
 Docker Hardened Images' libraries, except where a package ships
 only pure Python, and tiktoken, whose source release carries no list of
 the Rust code it builds with, and which comes as PyPI's compiled wheels
-instead. Each file is checked by its sha256 before anything reads it.
+instead. Every package is locked by sha256 in `uv.lock`, and each file
+is checked against it when it is downloaded.
 Playwright is built from its release tag, and runs its driver on Docker
 Hardened Images' Node. `pdftohtml`, which reads PDF watches, comes from
 divbast's own build of poppler. Every image the build uses is pinned by
@@ -747,24 +748,18 @@ days after a release before it does, for anything divbast does not
 publish itself:
 
 - a changedetection.io release, which moves its version and commit
-  together, and in the same pull request writes `python/pins.txt` to
-  follow its new requirements, then the Python locks from it: each pin
-  whose range upstream changed says the new range, and moves, when it is
-  outside it, to the newest release in it; a package upstream adds is
-  pinned; a package upstream drops, or now pins itself, goes; and every
-  package the lock's releases require is pinned, and every pin a
-  requirement no longer meets moves, until nothing changes. Each release
-  it takes is at least three days old and not yanked; while none is, the
-  pull request stays red, and goes green once Renovate runs again. A run
-  that cannot settle the lock fails, naming the packages, for someone to
-  pin by hand. A new
-  package with C code to build, or one whose licence its metadata does
-  not state as an SPDX expression, still waits for someone to pin or
-  read it;
+  together, and in the same pull request writes `pyproject.toml` from its
+  new requirements and has uv resolve `uv.lock` from it, keeping every
+  version the new requirements allow. uv takes no release less than
+  three days old. A new package with C code to build still waits for
+  someone to name its compiled modules in the build's check, and one
+  whose licence its metadata does not state as an SPDX expression for
+  someone to read it;
 - a Playwright release in the range changedetection.io asks for, which
   moves its driver, by version and sha512, with it;
-- each pinned Python package, by its own pull request, which writes the
-  locks again;
+- each Python package in `uv.lock`, by its own pull request, within the
+  ranges `pyproject.toml` gives, and all of them once a week, by lock file
+  maintenance;
 - Docker Hardened Images' Python, both of its images in one pull
   request, and its Node, Go and package versions;
 - the poppler build, the Chromium image the tests use, and divbast/ci,
@@ -820,11 +815,12 @@ the last one and before its own daily slot.
   in to dhi.io first.
 - `just lint` runs every lint gate, and needs a running Docker daemon
   logged in to dhi.io, for `docker build --check`, and the network, for
-  the locks' check, which reads PyPI, GitHub, npm and crates.io.
-- `go run ./cmd/divbast-pins` writes the Python locks again, and
-  `python/pins.txt` to follow upstream's requirements;
-  `go run ./cmd/divbast-pins -check` writes nothing, and fails when
-  either is out of date.
+  the Python project's check, which reads PyPI, GitHub, npm and
+  crates.io.
+- `go run ./cmd/divbast-pins` writes `pyproject.toml` from
+  `python/sources.toml`, has uv lock it into `uv.lock`, and writes what
+  follows from the lock; `go run ./cmd/divbast-pins -check` writes
+  nothing, and fails when any of them is out of date.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
   so must it for `just ci`.

@@ -38,6 +38,13 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
 ARG NODE_IMAGE=dhi.io/node:24.23.0-debian13@sha256:39abd6f77768d1ff7de438c9eaee1304be3e359ce9f5a8598e4f43023e5546e5
+# The packages of uv.lock's app set the image builds from their source
+# releases, against DHI's libraries: each with C or Rust code, which is
+# any that ships a compiled wheel or no wheel, but those
+# python/sources.toml takes PyPI's compiled wheels of. Every other package
+# comes as its wheel. go run ./cmd/divbast-pins writes it from uv.lock,
+# and its -check fails when it is stale.
+ARG PYTHON_FROM_SOURCE=aiohttp,brotli,cffi,chardet,charset-normalizer,cryptography,feedgen,frostwork,frozenlist,gevent,greenlet,hf-xet,jiter,jq,jstyleson,lazy-object-proxy,litellm,lxml,markupsafe,multidict,numpy,opencv-python-headless,orjson,pillow,propcache,psutil,pydantic-core,pyyaml,rapidfuzz,regex,rpds-py,tokenizers,websockets,yarl,zope-interface
 # The licences of everything the image ships beyond the runtime: this
 # repository's, changedetection.io's, Go's, which PID 1 is built with,
 # each Python package's and the crates their SBOMs list, the npm packages
@@ -81,7 +88,7 @@ FROM ghcr.io/divbast/poppler:changedetection@sha256:ace4c6499e550ab68769113f79bc
 # for, though its binding does not build against DHI's
 # (build/check-imports.py says why); and the locale sources localedef
 # reads. DHI builds
-# no ninja or meson: they come from build.lock. Python's headers come
+# no ninja or meson: they come from uv.lock's group build. Python's headers come
 # with the image.
 FROM ${TOOLCHAIN_IMAGE} AS toolchain
 ARG TARGETARCH
@@ -94,29 +101,54 @@ RUN rm /etc/apt/sources.list.d/debian.sources \
     && apt-locked install toolchain \
     && rm -rf /var/lib/apt/lists/*
 
-# Every file the locks name, fetched by the URL files.txt gives and checked
-# against its sha256 there, with curl and sha256sum, so no package's code
-# runs while the network is on: pip download would run each source
-# release's build backend to read its metadata. Then the Rust crates of
-# each source release, fetched by cargo, which checks each against that
-# release's Cargo.lock: the one nearest its top, wherever it sits, as
-# litellm's in litellm/rust and hf-xet's in hf_xet. A source release with
-# a Cargo.toml near its top and no Cargo.lock fails the build, rather than
-# letting cargo choose the crates. Only the files are unpacked: cargo
-# fetch compiles nothing. Each fetch gets three retries, 10s, 30s and 90s apart,
-# so one dropped connection does not cost the daily slot.
+# The files of every Python package, from uv.lock: uv, copied by digest,
+# exports each set from the lock alone, with no network, each requirement
+# with every sha256 the lock holds for it: the app's, the backends every
+# source build shares (the group build), and those each build alone takes
+# over them (build-jq, build-litellm, build-playwright). Then pip
+# downloads each, and checks each file against those sha256s: the build
+# backends as wheels; the app's packages that PYTHON_FROM_SOURCE names as
+# their source releases, and every other as its wheel, by formats.txt,
+# which check-imports.py reads too. pip download reads each source
+# release's metadata by running its build backend, from the build venv,
+# with the network on; nothing is built or installed here. Then the Rust
+# crates of each source release, fetched by cargo, which checks each
+# against that release's Cargo.lock: the one nearest its top, wherever it
+# sits, as litellm's in litellm/rust and hf-xet's in hf_xet. A source
+# release with a Cargo.toml near its top and no Cargo.lock fails the
+# build, rather than letting cargo choose the crates. Only the files are
+# unpacked: cargo fetch compiles nothing. Each fetch gets three retries,
+# 10s, 30s and 90s apart, so one dropped connection does not cost the
+# daily slot.
 FROM toolchain AS fetch
-COPY python/files.txt /src/python/
+ARG PYTHON_FROM_SOURCE
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock /src/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN --network=none export UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never; \
+    uv export --project /src --frozen --no-emit-project --hashes --no-dev -o /src/app.txt; \
+    for set in build build-jq build-litellm build-playwright; do \
+        uv export --project /src --frozen --no-emit-project --hashes --only-group "${set}" -o "/src/${set}.txt"; \
+    done; \
+    [[ "${PYTHON_FROM_SOURCE}" =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]]; \
+    printf -- '--only-binary :all:\n--no-binary %s\n' "${PYTHON_FROM_SOURCE}" >/src/formats.txt
 RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
         "$@"; \
     }; \
     install -d /dl; \
-    sed '/^#/d' /src/python/files.txt | while read -r sha url; do \
-        retry curl -fsSL --proto '=https' --tlsv1.2 -o "/dl/${url##*/}" "${url}"; \
-        echo "${sha}  /dl/${url##*/}" | sha256sum -c --quiet -; \
-    done; \
+    for set in build build-jq build-litellm build-playwright; do \
+        retry python3 -m pip download --no-cache-dir --no-deps --require-hashes --only-binary=:all: -d /dl -r "/src/${set}.txt"; \
+    done
+RUN --network=none python3 -m venv /opt/build \
+    && /opt/build/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    export PATH="/opt/build/bin:${PATH}"; \
+    retry /opt/build/bin/pip download --no-cache-dir --no-deps --require-hashes --no-build-isolation -d /dl \
+        -r /src/app.txt -r /src/formats.txt; \
     export CARGO_HOME=/cargo; \
     for sdist in /dl/*.tar.gz; do \
         listing=$(tar -tzf "${sdist}"); \
@@ -136,13 +168,14 @@ RUN retry() { \
     done; \
     rm -rf /tmp/sdist
 
-# The Python packages, from requirements.lock: the pure ones from their
-# wheels, and those with C or Rust code built here from their source
-# releases, against DHI's libraries, with no network at all, but one:
-# tiktoken, whose source release carries no Cargo.lock, nor does its tag,
-# so its Rust crates could not be held to one; it comes as PyPI's
-# compiled wheel for each architecture, which the lock names by sha256
-# and divbast-pins takes for it alone.
+# The Python packages: the pure ones from their wheels, and those with C or
+# Rust code built here from their source releases, against DHI's
+# libraries, with no network at all, but those python/sources.toml's
+# wheels names: tiktoken, whose source release carries no Cargo.lock, nor
+# does its tag, so its Rust crates could not be held to one; it comes as
+# PyPI's compiled wheel for each architecture, which uv.lock names by
+# sha256. Every build reads formats.txt, so pip builds exactly the
+# packages PYTHON_FROM_SOURCE names.
 # --check-build-dependencies holds each build to what its pyproject.toml
 # asks for, from a build venv that never ships, whose bin/ comes first on
 # PATH, since maturin, meson, ninja and cmake run as programs. Each Rust
@@ -152,21 +185,22 @@ RUN retry() { \
 # and compiled with FORTIFY_SOURCE, which setuptools adds to Python's own
 # flags.
 #
-# The shared venv is build.lock's. Three packages ask for a backend at a
-# version no other build takes, so each builds in a venv of its own, which
-# takes build.lock and then its own lock over it: jq, which asks for
-# Cython 3.2.3 exactly; litellm, maturin 1.15.0; and Playwright, below,
-# setuptools 80.9.0 and the rest of its pyproject.toml's pins.
+# The shared venv is the group build's. Three packages ask for a backend
+# at a version no other build takes, so each builds in a venv of its own,
+# which takes build's backends and then its own group's over them: jq,
+# which asks for Cython 3.2.3 exactly; litellm, maturin 1.15.0; and
+# Playwright, below, setuptools 80.9.0 and the rest of its
+# pyproject.toml's pins.
 #
 # cffi, greenlet and numpy come first, from their source releases, and
 # their wheels go into the shared venv: cryptography's and gevent's
 # builds import cffi, gevent's reads greenlet's headers, and OpenCV's
 # compiles against numpy. Each build of a subset takes its packages' own
-# entries of requirements.lock, so pip still holds each to its sha256.
+# entries of the app's set, so pip still holds each to its sha256s.
 FROM toolchain AS deps
 COPY --from=fetch /dl /dl
 COPY --from=fetch /cargo /cargo
-COPY python/requirements.lock python/build.lock python/build-jq.lock python/build-litellm.lock /src/python/
+COPY --from=fetch /src/app.txt /src/build.txt /src/build-jq.txt /src/build-litellm.txt /src/formats.txt /src/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV CARGO_HOME=/cargo \
     CARGO_NET_OFFLINE=true \
@@ -175,38 +209,43 @@ ENV CARGO_HOME=/cargo \
     CPPFLAGS="-D_FORTIFY_SOURCE=3"
 # numpy's meson reads none of Python's flags, so CFLAGS give it the stack
 # protector and FORTIFY_SOURCE, beside meson's own -O3; it finds no BLAS
-# library, and uses the LAPACK routines it carries.
+# library, and uses the LAPACK routines it carries. part writes the
+# entries of the app's set whose names pick matches, when want is 1, or
+# does not, when it is 0, each with its sha256s.
 RUN --network=none python3 -m venv /opt/build \
-    && /opt/build/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/python/build.lock \
-    && lock() { awk -v RS= -v ORS='\n\n' -v pick="$1" 'NR == 1 || $0 ~ "(^|\n)(" pick ")=="' /src/python/requirements.lock >"/tmp/$2.lock"; } \
+    && /opt/build/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt \
     && wheel() { PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
-        --check-build-dependencies -w /wheels "$@"; } \
-    && lock 'cffi|greenlet' first \
-    && test "$(grep -Ec '^(cffi|greenlet)==' /tmp/first.lock)" = 2 \
-    && wheel --require-hashes -r /tmp/first.lock \
-    && lock numpy numpy \
+        --check-build-dependencies -w /wheels -r /src/formats.txt "$@"; } \
+    && part() { awk -v pick="$1" -v want="$2" \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = ((name ~ "^(" pick ")$") == want) } keep' \
+        /src/app.txt >"/tmp/$3.txt"; } \
+    && part 'cffi|greenlet' 1 first \
+    && test "$(grep -Ec '^(cffi|greenlet)==' /tmp/first.txt)" = 2 \
+    && wheel --require-hashes -r /tmp/first.txt \
+    && part numpy 1 numpy \
+    && test "$(grep -c '^numpy==' /tmp/numpy.txt)" = 1 \
     && CFLAGS="-fstack-protector-strong -D_FORTIFY_SOURCE=3" CXXFLAGS="-fstack-protector-strong -D_FORTIFY_SOURCE=3" \
-        wheel --require-hashes -r /tmp/numpy.lock \
+        wheel --require-hashes -r /tmp/numpy.txt \
     && /opt/build/bin/pip install --no-index --no-deps /wheels/cffi-*.whl /wheels/greenlet-*.whl /wheels/numpy-*.whl \
-    && rm /tmp/first.lock /tmp/numpy.lock
+    && rm /tmp/first.txt /tmp/numpy.txt
 # Every other package but those built on their own below.
-RUN --network=none others="$(awk -v RS= -v ORS='\n\n' \
-        'NR == 1 || $0 !~ "(^|\n)(cffi|greenlet|numpy|charset-normalizer|chardet|jq|litellm|opencv-python-headless)=="' \
-        /src/python/requirements.lock)" \
-    && printf '%s' "${others}" >/tmp/others.lock \
+RUN --network=none awk \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name !~ "^(cffi|greenlet|numpy|charset-normalizer|chardet|jq|litellm|opencv-python-headless)$" } keep' \
+        /src/app.txt >/tmp/others.txt \
     && PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
-        --check-build-dependencies --require-hashes -w /wheels -r /tmp/others.lock \
-    && rm /tmp/others.lock
+        --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/others.txt \
+    && rm /tmp/others.txt
 # charset-normalizer and chardet build their compiled modules only when
 # asked: charset-normalizer with Cython, and chardet with mypyc and with
 # Cython, by its two hatch hooks, each off unless named.
-RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)(charset-normalizer|chardet)=="' \
-        /src/python/requirements.lock >/tmp/speedups.lock \
-    && test "$(grep -Ec '^(charset-normalizer|chardet)==' /tmp/speedups.lock)" = 2 \
+RUN --network=none awk \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name ~ "^(charset-normalizer|chardet)$" } keep' \
+        /src/app.txt >/tmp/speedups.txt \
+    && test "$(grep -Ec '^(charset-normalizer|chardet)==' /tmp/speedups.txt)" = 2 \
     && CHARSET_NORMALIZER_USE_CYTHON=1 HATCH_BUILD_HOOK_ENABLE_MYPYC=true HATCH_BUILD_HOOK_ENABLE_CUSTOM=true \
         PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
-        --check-build-dependencies --require-hashes -w /wheels -r /tmp/speedups.lock \
-    && rm /tmp/speedups.lock
+        --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/speedups.txt \
+    && rm /tmp/speedups.txt
 # OpenCV, from opencv-python-headless's source release, with the modules
 # changedetection.io calls, core, imgproc and imgcodecs, the two OpenCV 5
 # builds them on, flann and geometry, features, without which the Python
@@ -217,9 +256,10 @@ RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)(charset-nor
 # ARM; and no video, GUI, OpenEXR, TIFF, WebP, JPEG 2000, AVIF or JPEG XL.
 # check-imports.py fails on any bundled code OpenCV's build information
 # names.
-RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)opencv-python-headless=="' \
-        /src/python/requirements.lock >/tmp/opencv.lock \
-    && test "$(grep -c '^opencv-python-headless==' /tmp/opencv.lock)" = 1 \
+RUN --network=none awk \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name == "opencv-python-headless" } keep' \
+        /src/app.txt >/tmp/opencv.txt \
+    && test "$(grep -c '^opencv-python-headless==' /tmp/opencv.txt)" = 1 \
     && ENABLE_HEADLESS=1 CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)" \
         CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,features,python3 -DWITH_KLEIDICV=OFF -DWITH_CAROTENE=OFF -DWITH_HARFBUZZ=OFF -DWITH_FLATBUFFERS=OFF -DWITH_FFMPEG=OFF -DWITH_GTK=OFF -DWITH_QT=OFF \
 -DBUILD_JPEG=OFF -DBUILD_PNG=OFF -DBUILD_TIFF=OFF -DBUILD_WEBP=OFF -DBUILD_OPENJPEG=OFF -DBUILD_ZLIB=OFF -DBUILD_OPENEXR=OFF \
@@ -227,27 +267,31 @@ RUN --network=none awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)opencv-pytho
 -DWITH_JPEG=ON -DWITH_PNG=ON -DWITH_SPNG=OFF -DWITH_GSTREAMER=OFF -DWITH_V4L=OFF -DWITH_1394=OFF -DWITH_OPENCL=OFF \
 -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_PROTOBUF=OFF -DWITH_EIGEN=OFF -DWITH_LAPACK=OFF" \
         PATH="/opt/build/bin:${PATH}" /opt/build/bin/pip wheel --no-index --find-links /dl --no-deps --no-build-isolation \
-        --check-build-dependencies --require-hashes -w /wheels -r /tmp/opencv.lock \
-    && rm /tmp/opencv.lock
+        --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/opencv.txt \
+    && rm /tmp/opencv.txt
 # jq, against DHI's libjq and oniguruma rather than the copies its source
 # release carries, in its own venv, with the Cython it asks for.
 RUN --network=none python3 -m venv /opt/build-jq \
-    && /opt/build-jq/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/python/build.lock \
-    && /opt/build-jq/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/python/build-jq.lock \
-    && awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)jq=="' /src/python/requirements.lock >/tmp/jq.lock \
-    && test "$(grep -c '^jq==' /tmp/jq.lock)" = 1 \
+    && /opt/build-jq/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt \
+    && /opt/build-jq/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build-jq.txt \
+    && awk \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name == "jq" } keep' \
+        /src/app.txt >/tmp/jq.txt \
+    && test "$(grep -c '^jq==' /tmp/jq.txt)" = 1 \
     && JQPY_USE_SYSTEM_LIBS=1 PATH="/opt/build-jq/bin:${PATH}" /opt/build-jq/bin/pip wheel --no-index --find-links /dl --no-deps \
-        --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /tmp/jq.lock \
-    && rm -rf /tmp/jq.lock /opt/build-jq
+        --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/jq.txt \
+    && rm -rf /tmp/jq.txt /opt/build-jq
 # litellm, in its own venv, with the maturin it asks for.
 RUN --network=none python3 -m venv /opt/build-litellm \
-    && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/python/build.lock \
-    && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/python/build-litellm.lock \
-    && awk -v RS= -v ORS='\n\n' 'NR == 1 || $0 ~ "(^|\n)litellm=="' /src/python/requirements.lock >/tmp/litellm.lock \
-    && test "$(grep -c '^litellm==' /tmp/litellm.lock)" = 1 \
+    && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt \
+    && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build-litellm.txt \
+    && awk \
+        '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name == "litellm" } keep' \
+        /src/app.txt >/tmp/litellm.txt \
+    && test "$(grep -c '^litellm==' /tmp/litellm.txt)" = 1 \
     && PATH="/opt/build-litellm/bin:${PATH}" /opt/build-litellm/bin/pip wheel --no-index --find-links /dl --no-deps \
-        --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /tmp/litellm.lock \
-    && rm -rf /tmp/litellm.lock /opt/build-litellm
+        --no-build-isolation --check-build-dependencies --require-hashes -w /wheels -r /src/formats.txt -r /tmp/litellm.txt \
+    && rm -rf /tmp/litellm.txt /opt/build-litellm
 
 # Playwright, from playwright-python's tag, by commit, which git checks
 # against its hash; the tag is asked for separately, peeled if it is ever
@@ -258,7 +302,8 @@ RUN --network=none python3 -m venv /opt/build-litellm \
 # zip itself, from DHI's Node and the checked tarball, and setup.py, run
 # as upstream wrote it, with no network, puts it into the wheel. The
 # version is the tag's, given to setuptools-scm, since .git is gone. Its
-# build venv takes build.lock, then build-playwright.lock's exact pins.
+# build venv takes the group build's backends, then build-playwright's
+# exact pins over them.
 FROM toolchain AS playwright
 ARG PLAYWRIGHT_VERSION
 ARG PLAYWRIGHT_COMMIT
@@ -288,11 +333,11 @@ RUN retry() { \
         "https://registry.npmjs.org/playwright-core/-/playwright-core-${PLAYWRIGHT_DRIVER_VERSION}.tgz"; \
     echo "${PLAYWRIGHT_CORE_SHA512}  /tmp/playwright-core.tgz" | sha512sum -c --quiet -
 COPY --from=fetch /dl /dl
-COPY python/build.lock python/build-playwright.lock /locks/
+COPY --from=fetch /src/build.txt /src/build-playwright.txt /locks/
 COPY --from=node /usr/bin/node /tmp/driver/node
 RUN --network=none python3 -m venv /opt/build-playwright \
-    && /opt/build-playwright/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /locks/build.lock \
-    && /opt/build-playwright/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /locks/build-playwright.lock
+    && /opt/build-playwright/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /locks/build.txt \
+    && /opt/build-playwright/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /locks/build-playwright.txt
 # The driver's zip, as setup.py would download it: node, and
 # playwright-core's package/, each file's mode kept, which setup.py
 # restores when it unpacks it.
@@ -350,7 +395,10 @@ RUN retry() { \
 
 # The app's venv, at the path it has in the runtime, with no pip of its
 # own: every wheel installed into it by the build venv's pip, then pip's
-# own check that each package's requirements are met there. Playwright's
+# own check that each package's requirements are met there, judged by
+# python/pip_check.py: a missing package passes only if pyproject.toml's
+# override-dependencies drops it, from python/sources.toml's drop, as uv
+# did; any other answer of pip's fails. Playwright's
 # driver then runs DHI's Node, at /usr/bin/node, which the runtimelibs
 # stage ships: its own copy in the wheel becomes a link to it, and its
 # RECORD line loses the copy's hash. Then the app's tree as upstream's
@@ -369,10 +417,11 @@ RUN retry() { \
 FROM deps AS app
 COPY --from=playwright /wheels/ /wheels/
 COPY --from=source /src /src
+COPY pyproject.toml python/pip_check.py /pins/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN --network=none python3 -m venv --without-pip /app/venv \
     && /opt/build/bin/pip --python /app/venv/bin/python install --no-index --no-deps /wheels/*.whl \
-    && /opt/build/bin/pip --python /app/venv/bin/python check \
+    && python3 -I /pins/pip_check.py /pins/pyproject.toml /opt/build/bin/pip --python /app/venv/bin/python check \
     && site=$(/app/venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))') \
     && test -x "${site}/playwright/driver/node" \
     && ln -sf /usr/bin/node "${site}/playwright/driver/node" \
@@ -519,7 +568,8 @@ COPY --from=app /app /check/app
 COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
-COPY python/requirements.lock build/check-imports.py /check/tmp/
+COPY --from=fetch /src/formats.txt /check/tmp/
+COPY build/check-imports.py /check/tmp/
 COPY build/check-licences.py build/licences.json /tmp/licences/
 COPY --from=sbom /out/sbom.cdx.json /tmp/licences/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -560,7 +610,7 @@ RUN --network=none while read -r f; do \
     node=${NODE_IMAGE#*:}; \
     node=${node%%-*}; \
     chroot /check /tmp/env HOME=/tmp LITELLM_LOCAL_MODEL_COST_MAP=True /app/venv/bin/python -I -B /tmp/check-imports.py \
-        --lock /tmp/requirements.lock --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
+        --formats /tmp/formats.txt --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
         /app/venv/lib /app/changedetectionio /app/changedetection.py; \
     chroot /check "${interp}" /usr/local/bin/pdftohtml -v >/tmp/pdftohtml 2>&1 || true; \
     cat /tmp/pdftohtml; \

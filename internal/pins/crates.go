@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
+	"github.com/BurntSushi/toml"
 )
 
 // CratesBase is where crates.io serves each crate's .crate archive.
@@ -39,10 +39,7 @@ const maxManifest = 4 << 20
 // once.
 type CratesIO struct {
 	// Base is where the archives are, CratesBase.
-	Base   string
-	Client *http.Client
-	// Delays are the waits between tries: DefaultDelays when nil.
-	Delays []time.Duration
+	Base string
 
 	mu    sync.Mutex
 	cache map[string][]byte
@@ -81,8 +78,9 @@ func Maturin(project []byte) (bool, error) {
 }
 
 // Manifest returns the Cargo.toml of crate name at version, from its
-// archive on crates.io, read only as far as that file.
-func (c *CratesIO) Manifest(ctx context.Context, name, version string) ([]byte, error) {
+// archive on crates.io, read only as far as that file, with up's client
+// and attempts.
+func (c *CratesIO) Manifest(ctx context.Context, up *Upstream, name, version string) ([]byte, error) {
 	key := name + "-" + version
 	c.mu.Lock()
 	text, ok := c.cache[key]
@@ -90,26 +88,13 @@ func (c *CratesIO) Manifest(ctx context.Context, name, version string) ([]byte, 
 	if ok {
 		return text, nil
 	}
-	delays := c.Delays
-	if delays == nil {
-		delays = DefaultDelays
-	}
 	u := c.Base + "/" + name + "/" + key + ".crate"
-	var err error
-	for try := 0; ; try++ {
-		var retry bool
-		text, retry, err = manifestOnce(ctx, c.Client, u, key+"/Cargo.toml")
-		if err == nil || !retry || try == len(delays) {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("%s %s from crates.io at %s: %w", name, version, c.Base, errors.Join(err, context.Cause(ctx)))
-		case <-time.After(delays[try]):
-		}
-	}
+	err := up.attempt(ctx, func() (retry bool, err error) {
+		text, retry, err = manifestOnce(ctx, up.Client, u, key+"/Cargo.toml")
+		return retry, err
+	})
 	if err != nil {
-		return nil, fmt.Errorf("%s %s from crates.io at %s: %w", name, version, c.Base, err)
+		return nil, fmt.Errorf("%s %s from crates.io at %s: %w", name, version, c.Base, errors.Join(err, context.Cause(ctx)))
 	}
 	c.mu.Lock()
 	if c.cache == nil {
@@ -170,7 +155,7 @@ type lockPackage struct {
 
 func (p *lockPackage) key() string { return p.Name + " " + p.Version }
 
-// table is a TOML table, as go-toml reads one into a map.
+// table is a TOML table, as the TOML reader reads one into a map.
 type table = map[string]any
 
 // dep is one dependency a Cargo.toml declares, as Cargo reads it.
@@ -218,7 +203,7 @@ type crateBuild struct {
 // A release maturin does not build ships none. One with no Cargo.lock, a
 // crate with no licence, a dependency no locked package meets once, or
 // all-features, which this tool does not read, is an error.
-func ShippedCrates(ctx context.Context, c *CratesIO, what string, s Sdist) ([]Crate, error) {
+func ShippedCrates(ctx context.Context, up *Upstream, what string, s Sdist) ([]Crate, error) {
 	maturin, err := Maturin(s.Project)
 	if err != nil || !maturin {
 		return nil, wrap(what, err)
@@ -254,7 +239,7 @@ func ShippedCrates(ctx context.Context, c *CratesIO, what string, s Sdist) ([]Cr
 	if err != nil {
 		return nil, err
 	}
-	if err := b.readRegistry(ctx, c); err != nil {
+	if err := b.readRegistry(ctx, up); err != nil {
 		return nil, err
 	}
 	for key, pkg := range b.packages {
@@ -382,7 +367,8 @@ func inherited(pkg, ws table, key string) any {
 
 // readRegistry fetches the Cargo.toml of every package the lock takes
 // from crates.io, a few at once.
-func (b *crateBuild) readRegistry(ctx context.Context, c *CratesIO) error {
+func (b *crateBuild) readRegistry(ctx context.Context, up *Upstream) error {
+	c := up.Crates
 	var from []*lockPackage
 	for _, pkg := range b.packages {
 		if pkg.Source != "" {
@@ -409,7 +395,7 @@ func (b *crateBuild) readRegistry(ctx context.Context, c *CratesIO) error {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			text, err := c.Manifest(ctx, pkg.Name, pkg.Version)
+			text, err := c.Manifest(ctx, up, pkg.Name, pkg.Version)
 			if err == nil {
 				err = toml.Unmarshal(text, &got[i])
 			}

@@ -25,7 +25,7 @@ import sysconfig
 import types
 lazy from collections.abc import Callable
 
-# The packages requirements.lock builds from source that install no
+# The packages the image builds from source that install no
 # compiled module: feedgen and jstyleson, whose source releases hold no
 # compiled code, and PyYAML, whose libyaml binding does not build against
 # DHI's libyaml, which declares yaml_set_max_nest_level without the
@@ -34,7 +34,7 @@ lazy from collections.abc import Callable
 # pure Python, so a binding that starts to build fails here, for review.
 PURE = frozenset({"feedgen", "jstyleson", "pyyaml"})
 
-# For each other package requirements.lock builds from source, the
+# For each other package the image builds from source, the
 # compiled modules it must have built and must load: those a pure-Python
 # fallback would stand in for if the build had left them out, and for the
 # rest its one compiled module. OpenCV's cv2 is a Python package that
@@ -82,10 +82,11 @@ COMPILED = {
     "zope-interface": ["zope.interface._zope_interface_coptimizations"],
 }
 
-# The one package the lock takes PyPI's compiled wheels of, rather than
-# its source release: tiktoken, whose source release carries no
-# Cargo.lock to hold its Rust crates to. Its compiled module must load,
-# from a manylinux wheel, and it must stay out of --no-binary.
+# The one package the image takes PyPI's compiled wheels of, rather than
+# its source release, as python/sources.toml's wheels says: tiktoken,
+# whose source release carries no Cargo.lock to hold its Rust crates to.
+# Its compiled module must load, from a manylinux wheel, and it must stay
+# out of --no-binary.
 WHEELS = {"tiktoken": ["tiktoken._tiktoken"]}
 
 # What changedetection.io imports beside the compiled modules above, which
@@ -119,9 +120,9 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def from_source(lock: pathlib.Path) -> set[str]:
-    """Return the packages lock's --no-binary line names."""
-    for line in lock.read_text(encoding="utf-8").splitlines():
+def from_source(formats: pathlib.Path) -> set[str]:
+    """Return the packages the formats file's --no-binary line names."""
+    for line in formats.read_text(encoding="utf-8").splitlines():
         if line.startswith("--no-binary "):
             return {canonical(n) for n in line.removeprefix("--no-binary ").split(",")}
     return set()
@@ -137,15 +138,15 @@ def is_compiled(module: object) -> bool:
     return str(getattr(module, "__file__", "") or "").endswith(".so")
 
 
-def check_compiled(lock: pathlib.Path, fail: Callable[[str], None]) -> str:
+def check_compiled(formats: pathlib.Path, fail: Callable[[str], None]) -> str:
     """Check each package built from source built its compiled modules, and that they load."""
-    built = from_source(lock)
+    built = from_source(formats)
     if not built:
-        fail(f"{lock} has no --no-binary line naming the packages built from source")
+        fail(f"{formats} has no --no-binary line naming the packages built from source")
     for name in sorted(built - PURE - COMPILED.keys()):
         fail(f"{name} is built from source, and this check names no compiled module of it: add it to COMPILED or PURE")
     for name in sorted((COMPILED.keys() | PURE) - built):
-        fail(f"{name} is in this check, and requirements.lock no longer builds it from source: remove it")
+        fail(f"{name} is in this check, and the image no longer builds it from source: remove it")
     check_pure(built & PURE, fail)
     for name in sorted(built & COMPILED.keys()):
         check_modules(name, fail)
@@ -323,7 +324,12 @@ def check_bytecode(roots: list[pathlib.Path], fail: Callable[[str], None]) -> st
 def main() -> int:
     """Run every check, and return 1 if any failed."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", type=pathlib.Path, required=True, help="requirements.lock")
+    parser.add_argument(
+        "--formats",
+        type=pathlib.Path,
+        required=True,
+        help="the pip options file the fetch stage writes, whose --no-binary line is PYTHON_FROM_SOURCE",
+    )
     parser.add_argument("--playwright", required=True, help="the playwright-python release the Containerfile builds")
     parser.add_argument("--driver", required=True, help="the playwright-core release its driver is")
     parser.add_argument("--node", required=True, help="the release of DHI's Node the driver runs on")
@@ -342,7 +348,7 @@ def main() -> int:
         except ImportError as e:
             fail(f"{module} does not import: {e}")
     checks: list[Callable[[], str]] = [
-        lambda: check_compiled(args.lock, fail),
+        lambda: check_compiled(args.formats, fail),
         lambda: check_opencv(fail),
         lambda: check_playwright(args.playwright, args.driver, args.node, fail),
         lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), fail),

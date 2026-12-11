@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"slices"
 	"strings"
 )
 
@@ -27,8 +26,8 @@ const maxSdist = 512 << 20
 
 // Sdist is what ReadSdist reads from a source release: the
 // pyproject.toml at its top, or nil when it has none, and its PKG-INFO,
-// the metadata the wheel built from it carries; the other files asked
-// for, by their path below its top; and where they are from.
+// the metadata the wheel built from it carries; each Cargo.toml and
+// Cargo.lock, by its path below its top; and where they are from.
 type Sdist struct {
 	Project, Metadata []byte
 	Files             map[string][]byte
@@ -37,20 +36,20 @@ type Sdist struct {
 
 // ReadSdist fetches f, a source release the lock takes, checks it against
 // its sha256, and returns the pyproject.toml and PKG-INFO at its top, and
-// each of files, by its path below the top, that it holds. Only the
-// archive is read: nothing in it runs. One with no PKG-INFO at its top is
-// an error.
-func ReadSdist(ctx context.Context, c *PyPI, f File, files ...string) (Sdist, error) {
+// each Cargo.toml and Cargo.lock it holds, by its path below the top.
+// Only the archive is read: nothing in it runs. One with no PKG-INFO at
+// its top is an error.
+func ReadSdist(ctx context.Context, up *Upstream, f File) (Sdist, error) {
 	out := Sdist{Where: f.URL, Files: map[string][]byte{}}
 	if !strings.HasSuffix(f.Name, ".tar.gz") {
 		return out, fmt.Errorf("%s is no .tar.gz source release, whose pyproject.toml this tool reads", f.Name)
 	}
-	body, err := getUpTo(ctx, c.Client, f.URL, c.Delays, maxSdist)
+	body, err := up.getUpTo(ctx, f.URL, maxSdist, nil)
 	if err != nil {
 		return out, err
 	}
 	if h := sha256.Sum256(body); hex.EncodeToString(h[:]) != f.SHA256 {
-		return out, fmt.Errorf("%s does not match the sha256 PyPI gives for it, %s", f.URL, f.SHA256)
+		return out, fmt.Errorf("%s does not match the sha256 uv.lock gives for it, %s", f.URL, f.SHA256)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
@@ -65,15 +64,14 @@ func ReadSdist(ctx context.Context, c *PyPI, f File, files ...string) (Sdist, er
 		if nextErr != nil {
 			return out, fmt.Errorf("%s: %w", f.Name, nextErr)
 		}
-		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one;
-		// <top>/<file> for each of files; and every Cargo.toml and
-		// Cargo.lock, which ShippedCrates reads
+		// <top>/pyproject.toml and <top>/PKG-INFO, and no deeper one; and
+		// every Cargo.toml and Cargo.lock, which ShippedCrates reads
 		clean := path.Clean(h.Name)
 		_, below, _ := strings.Cut(clean, "/")
 		base := path.Base(clean)
 		top := strings.Count(clean, "/") == 1 && (base == "pyproject.toml" || base == "PKG-INFO")
 		cargo := base == "Cargo.toml" || base == "Cargo.lock"
-		if h.Typeflag != tar.TypeReg || (!top && !cargo && !slices.Contains(files, below)) {
+		if h.Typeflag != tar.TypeReg || (!top && !cargo) {
 			continue
 		}
 		limit := int64(maxProject)

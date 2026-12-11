@@ -50,7 +50,7 @@ func TestReadSdistProject(t *testing.T) {
 		_, _ = w.Write(map[string][]byte{"/good.tar.gz": good, "/none.tar.gz": none}[r.URL.Path])
 	}))
 	t.Cleanup(srv.Close)
-	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
+	c := &Upstream{Client: srv.Client(), Delays: []time.Duration{}}
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 	got, err := ReadSdist(t.Context(), c, File{Name: "good.tar.gz", URL: srv.URL + "/good.tar.gz", SHA256: sum(good)})
 	if err != nil || string(got.Project) != "top" {
@@ -75,7 +75,7 @@ func TestReadSdist(t *testing.T) {
 		_, _ = w.Write(map[string][]byte{"/legacy.tar.gz": legacy, "/bare.tar.gz": bare}[r.URL.Path])
 	}))
 	t.Cleanup(srv.Close)
-	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
+	c := &Upstream{Client: srv.Client(), Delays: []time.Duration{}}
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 	got, err := ReadSdist(t.Context(), c, File{Name: "legacy.tar.gz", URL: srv.URL + "/legacy.tar.gz", SHA256: sum(legacy)})
 	if err != nil || got.Project != nil || string(got.Metadata) != "Name: feedgen\nLicense: BSD\n" {
@@ -86,9 +86,8 @@ func TestReadSdist(t *testing.T) {
 	}
 }
 
-// TestReadSdistFiles reads the files asked for, by their path below the
-// release's top, and every Cargo.toml, and leaves out one the release
-// does not hold.
+// TestReadSdistFiles reads every Cargo.toml and Cargo.lock, by its path
+// below the release's top, and no other file.
 func TestReadSdistFiles(t *testing.T) {
 	t.Parallel()
 	body := tarGz(t, map[string]string{
@@ -96,13 +95,14 @@ func TestReadSdistFiles(t *testing.T) {
 		"charset_normalizer-3.5.3/_build_hook/backend.py": "CYTHON_SPEC = \"Cython\"\n",
 		"charset_normalizer-3.5.3/_build_hook/pgo.py":     "",
 		"charset_normalizer-3.5.3/rust/Cargo.toml":        "[package]\n",
+		"charset_normalizer-3.5.3/rust/Cargo.lock":        "version = 4\n",
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
 	t.Cleanup(srv.Close)
-	c := &PyPI{Client: srv.Client(), Delays: []time.Duration{}}
+	c := &Upstream{Client: srv.Client(), Delays: []time.Duration{}}
 	h := sha256.Sum256(body)
-	got, err := ReadSdist(t.Context(), c, File{Name: "c.tar.gz", URL: srv.URL + "/c.tar.gz", SHA256: hex.EncodeToString(h[:])}, "_build_hook/backend.py", "missing.py")
-	if err != nil || len(got.Files) != 2 || string(got.Files["_build_hook/backend.py"]) != "CYTHON_SPEC = \"Cython\"\n" || string(got.Files["rust/Cargo.toml"]) != "[package]\n" {
-		t.Errorf("ReadSdist() files = %q, %v; want _build_hook/backend.py and every Cargo.toml", got.Files, err)
+	got, err := ReadSdist(t.Context(), c, File{Name: "c.tar.gz", URL: srv.URL + "/c.tar.gz", SHA256: hex.EncodeToString(h[:])})
+	if err != nil || len(got.Files) != 2 || string(got.Files["rust/Cargo.lock"]) != "version = 4\n" || string(got.Files["rust/Cargo.toml"]) != "[package]\n" {
+		t.Errorf("ReadSdist() files = %q, %v; want every Cargo.toml and Cargo.lock alone", got.Files, err)
 	}
 }

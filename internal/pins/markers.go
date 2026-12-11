@@ -10,12 +10,11 @@ import (
 )
 
 // MarkerEnv is the platform a requirement's environment marker is judged
-// for, by PEP 508's variables. A requirements file is read for
-// python_version, sys_platform and platform_system, the three such files
-// name for Linux, Windows and macOS, and for platform_machine when
-// PlatformMachine is set, as RequirementsEnvs sets it: a marker naming any
-// other variable is an error. Dist, when set, is a released package's
-// Requires-Dist, which names more.
+// for, by PEP 508's variables: python_version, sys_platform and
+// platform_system, and platform_machine when PlatformMachine is set; a
+// marker naming any other variable is an error. Dist, when set, is a
+// released package's Requires-Dist, or a line uv export writes, which
+// names more.
 type MarkerEnv struct {
 	PythonVersion, SysPlatform, PlatformSystem string
 	// PlatformMachine is the architecture, as x86_64, or "" when a
@@ -24,17 +23,9 @@ type MarkerEnv struct {
 	Dist            *DistEnv
 }
 
-// RequirementsEnvs are the platforms a requirements file is read for: the
-// image's Linux and python, major.minor, on each architecture it builds
-// for, in the order of arches. The image takes one lock for all of them,
-// so a file must ask the same of each.
-func RequirementsEnvs(python string) []MarkerEnv {
-	envs := make([]MarkerEnv, 0, len(arches))
-	for _, arch := range arches {
-		envs = append(envs, MarkerEnv{PythonVersion: python, SysPlatform: "linux", PlatformSystem: "Linux", PlatformMachine: arch})
-	}
-	return envs
-}
+// arches are the architectures the image builds for, as wheels and
+// platform_machine name them.
+var arches = []string{"x86_64", "aarch64"}
 
 // DistEnv is what a Requires-Dist marker names beyond a requirements
 // file's three variables, read as pip check reads it: with no extra, so a

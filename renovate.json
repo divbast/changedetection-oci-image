@@ -19,101 +19,65 @@
     },
     {
       "customType": "regex",
-      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. Its tags are held to the range upstream's Dockerfile asks of playwright by a rule in python/renovate-bounds.json, which the same command writes from that Dockerfile. When a changedetection.io release moves that range past PLAYWRIGHT_VERSION, that release's PR moves Playwright itself: its post-upgrade run sets PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT to the newest playwright-python tag in the new range at least 3 days old, writes everything that follows from it and the new bounds, and fails, keeping the PR red, while no tag in the range is old enough. A new tag that requires a pyee or greenlet pins.txt's pin is not moves that pin in the same run, to the newest release at least 3 days old that meets it, and the locks with it. The four ARGs must stay adjacent and in this order.",
+      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. Its tags are held to the range upstream's Dockerfile asks of playwright by a rule in python/renovate-bounds.json, which the same command writes from that Dockerfile. When a changedetection.io release moves that range past PLAYWRIGHT_VERSION, that release's PR moves Playwright itself: its post-upgrade run sets PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT to the newest playwright-python tag in the new range at least 3 days old, writes everything that follows from it and the new bounds, and fails, keeping the PR red, while no tag in the range is old enough. The four ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG PLAYWRIGHT_VERSION=(?<currentValue>\\S+)\\nARG PLAYWRIGHT_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
       "depNameTemplate": "microsoft/playwright-python",
       "datasourceTemplate": "github-tags",
       "currentValueTemplate": "v{{{currentValue}}}",
       "autoReplaceStringTemplate": "ARG PLAYWRIGHT_VERSION={{{replace '^v' '' newValue}}}\nARG PLAYWRIGHT_COMMIT={{{newDigest}}}"
-    },
-    {
-      "customType": "regex",
-      "description": "Each runtime pin of python/pins.txt, from PyPI: what the app's requirements leave unpinned, and what a pinned package needs that they leave out, found by the comment above each. Its depType, runtime, keeps the bounds for the image's packages off a build backend of the same name. go run ./cmd/divbast-pins regenerates the locks from them in the same PR. Renovate's own Python managers stay off python/, by the app preset.",
-      "managerFilePatterns": ["/^python/pins\\.txt$/"],
-      "matchStrings": ["# upstream leaves it unpinned[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)", "# needed by [^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
-      "depTypeTemplate": "runtime",
-      "datasourceTemplate": "pypi"
-    },
-    {
-      "customType": "regex",
-      "description": "Each pin of python/pins.txt for build.lock, the venv every source build shares, from PyPI: its comment says builds ... from source, which the tool requires of these and refuses of a pin for one package's build alone, so no line is read by two managers. Its depType is build.",
-      "managerFilePatterns": ["/^python/pins\\.txt$/"],
-      "matchStrings": ["# builds [^\\n]* from source[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
-      "depTypeTemplate": "build",
-      "datasourceTemplate": "pypi"
-    },
-    {
-      "customType": "regex",
-      "description": "Each pin of python/pins.txt for one package's build alone, from PyPI, which go run ./cmd/divbast-pins writes into python/build-<package>.lock: its comment says builds <package> alone, and its depType is that package, which the rules below match.",
-      "managerFilePatterns": ["/^python/pins\\.txt$/"],
-      "matchStrings": ["# builds (?<depType>[A-Za-z0-9][A-Za-z0-9._-]*) alone[^\\n]*\\n(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>\\S+)"],
-      "datasourceTemplate": "pypi"
     }
   ],
   "packageRules": [
     {
-      "description": "A changedetection.io release moves python/pins.txt and the locks with it, by the repository's own command, which ci's Renovate allows: it writes pins.txt to follow the new requirements.txt, each range comment as upstream now writes it, a pin outside its range moved to the newest release in it at least 3 days old, a package upstream adds pinned with what it needs, and one it drops taken out, then writes the locks from it and checks them against the Dockerfile. While no release a pin needs is 3 days old, it fails, keeping the PR red, and the next run turns it green. fileFilters name every file the command writes. Every run of that command also writes the Containerfile's LICENSES from the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists both files.",
+      "description": "A changedetection.io release moves the uv project with it, by the repository's own command, which ci's Renovate allows: it writes pyproject.toml from the new requirements.txt and what the new Dockerfile installs beside it, has uv lock it into uv.lock, keeping every version the new requirements allow, and writes what follows from the lock. pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. fileFilters name every file the command writes: every run of it also writes the Containerfile's PYTHON_FROM_SOURCE and LICENSES from the locked set and the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists the same files. The command runs uv lock, so uv is installed for it.",
       "matchDepNames": ["dgtlmoon/changedetection.io"],
       "labels": ["changedetection"],
       "commitMessagePrefix": "changedetection:",
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["python/**", "Containerfile", "build/licences.json", "ty.toml", "ruff.toml"],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
         "executionMode": "branch",
-        "installTools": { "golang": {} }
+        "installTools": { "golang": {}, "uv": {} }
       }
     },
     {
-      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, and the build backends its pyproject.toml pins into pins.txt and python/build-playwright.lock, in the same PR, and checks the locks' pyee and greenlet still meet what its pyproject.toml requires.",
+      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, the build backends its pyproject.toml pins with == into pyproject.toml's group build-playwright, and what it requires, pyee and greenlet, into the project's dependencies, and has uv lock them, in the same PR. uv is installed for it.",
       "matchDepNames": ["microsoft/playwright-python"],
       "labels": ["playwright"],
       "commitMessagePrefix": "build:",
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["Containerfile", "python/**", "build/licences.json"],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
         "executionMode": "branch",
-        "installTools": { "golang": {} }
+        "installTools": { "golang": {}, "uv": {} }
       }
     },
     {
-      "description": "A pin in python/pins.txt moves the locks with it, regenerated by the repository's own command, which ci's Renovate allows. When the package's new source release asks in its [build-system] for a build backend build.lock's pin is not, the same run moves that pin to the newest release at least 3 days old that meets every build, and fails, keeping the PR red, while none is old enough.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["pypi"],
-      "labels": ["python"],
-      "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["python/**", "Containerfile", "build/licences.json"],
-        "executionMode": "branch",
-        "installTools": { "golang": {} }
-      }
-    },
-    {
-      "description": "A new DHI Python moves the locks with it, in the DHI Python pull request, regenerated by the repository's own command, which ci's Renovate allows: the locks' header, the wheels a build backend is locked to, ty.toml's python-version and ruff.toml's target-version name the image's Python, so a new Python minor leaves them stale until it runs.",
+      "description": "A new DHI Python moves the uv project with it, in the DHI Python pull request, regenerated by the repository's own command, which ci's Renovate allows: pyproject.toml's requires-python, uv.lock, the packages built from source, ty.toml's python-version and ruff.toml's target-version name the image's Python, so a new Python minor leaves them stale until it runs. It runs uv lock, so uv is installed for it. The Containerfile's images alone: apt.toml names the -dev image too, whose update runs its own task in the same branch, which a rule's postUpgradeTasks here would replace.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["dhi.io/python"],
       "matchFileNames": ["Containerfile"],
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/divbast-pins"],
-        "fileFilters": ["python/**", "ty.toml", "ruff.toml", "Containerfile", "build/licences.json"],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json", "ty.toml", "ruff.toml"],
         "executionMode": "branch",
-        "installTools": { "golang": {} }
+        "installTools": { "golang": {}, "uv": {} }
       }
     },
     {
-      "description": "Each pin for one package's build alone is written by go run ./cmd/divbast-pins, at the version that package's own pyproject.toml asks for with == in its [build-system]: jq's and litellm's from the source release requirements.lock takes, Playwright's from the playwright-python tag the Containerfile builds. It writes them in that package's own pull request, whose post-upgrade run it is, and fails, naming the line to add, on a backend it asks for that pins.txt has no pin for, so Renovate proposes none of these on its own.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["pypi"],
-      "matchDepTypes": ["jq", "litellm", "playwright"],
-      "enabled": false
-    },
-    {
-      "description": "pyelftools, which auditwheel asks for with a lower bound alone, and no pyproject.toml pins, is the one pin for a build alone that Renovate moves itself.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["pypi"],
-      "matchDepTypes": ["playwright"],
-      "matchPackageNames": ["pyelftools"],
-      "enabled": true
+      "description": "The image's Python packages are a uv project: pyproject.toml is generated by the repository's own command from changedetection.io's requirements.txt, its Dockerfile, playwright-python's pyproject.toml and python/sources.toml, and uv.lock resolved from it. Renovate's pep621 manager moves uv.lock within pyproject.toml's ranges, and never a range, which the command would put back: in-range-only drops an update that would rewrite one, where update-lockfile would replace it. So the build group's Cython stays below 3.3, as python/sources.toml asks for lxml. Lock file maintenance runs uv lock --upgrade on the org preset's schedule, and pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. Each such pull request runs the repository's own command too, which ci's Renovate allows: a package that moves can change the licences label, the packages built from source, and the backends jq's or litellm's build alone pins, which it writes from the new lock.",
+      "matchManagers": ["pep621"],
+      "matchFileNames": ["pyproject.toml"],
+      "rangeStrategy": "in-range-only",
+      "labels": ["python"],
+      "commitMessagePrefix": "build:",
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
+        "executionMode": "branch",
+        "installTools": { "golang": {}, "uv": {} }
+      }
     },
     {
       "description": "A new major of DHI's Node, on which Playwright's driver runs, waits for approval on the Dependency Dashboard, as a Node layer's does, so a major is read before the driver runs on it. Its minors and digests merge as any other update does.",
