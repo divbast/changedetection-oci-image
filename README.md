@@ -377,7 +377,7 @@ It sets these for changedetection.io:
 | `TMPDIR` | `/tmp` | temporary files go to the tmpfs |
 | `PYTHONDONTWRITEBYTECODE`, `PYTHONUNBUFFERED` | `1` | the root is read-only, and the code was compiled when the image was built; each log line reaches the engine at once |
 | `LITELLM_LOCAL_MODEL_COST_MAP` | `True` | the LLM library uses the price list built into the image, never fetching it from GitHub; set `False` to have it fetched, as `LITELLM_FETCH_PRICING_FROM_GITHUB=true` alone no longer does here: see [What the app contacts on its own](#what-the-app-contacts-on-its-own) |
-| `HF_XET_LOG_DEST` | `/dev/null` | hf-xet, a library the LLM library brings, would otherwise try to write a log file in the read-only home folder and print that it cannot each time it loads |
+| `HF_XET_LOG_DEST` | `/dev/null` | hf-xet, a library the LLM library brings, would otherwise try to write a log file in the read-only home folder and print that it cannot each time it loads. Its own log lines, warnings included, are thrown away; when it fails, the app still gets the error. To see its log, set `HF_XET_LOG_DEST=/tmp/hf-xet/`: it writes a file for each process into that folder, in the 2 GiB `/tmp` |
 
 Every other variable keeps upstream's meaning and default, such as
 `BASE_URL`, `SALTED_PASS`, `HIDE_REFERER`, `FETCH_WORKERS`,
@@ -414,7 +414,7 @@ otherwise.
   if you do not want them.
 - **No version check.** The image turns it off, as
   [Settings](#settings) says.
-- **No LLM price list.** The LLM library changedetection.io uses,
+- **No LLM price list fetched.** The LLM library changedetection.io uses,
   litellm, can fetch its list of model prices and limits from GitHub.
   The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so it uses the list
   built into it instead, which the image's build downloads from the same
@@ -619,7 +619,8 @@ is checked against it when it is downloaded. One file is not locked, on
 purpose: litellm's list of model prices and limits, which the build
 downloads from litellm's own address each time it runs and builds into
 litellm, in place of the copy its release carries, so the image's list is
-as new as the image; the build fails unless litellm loads it.
+as new as the image. The build fails unless litellm loads it, and when it
+holds fewer than half the models of the list litellm's release carries.
 Playwright is built from its release tag, and runs its driver on Docker
 Hardened Images' Node. `pdftohtml`, which reads PDF watches, comes from
 divbast's own build of poppler. Every image the build uses is pinned by
@@ -676,6 +677,8 @@ digest, run as its README says.
   - `TestImports`: every top-level module of every package in the app's
     venv imports, as the app runs, with no network; PyYAML's `_yaml`
     alone fails, as DHI's libyaml does not build it
+  - `TestImageEnv`: the image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`
+    and `HF_XET_LOG_DEST=/dev/null`
   - `TestFirstStartEmptyDatastore`: on a new volume, the app starts,
     becomes healthy, says no browser is set up, and everything it writes
     is 65532's

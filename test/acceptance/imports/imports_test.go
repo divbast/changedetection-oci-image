@@ -15,10 +15,12 @@ package imports
 
 import (
 	_ "embed"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,6 +99,51 @@ func TestImports(t *testing.T) {
 	// import and warns here, with no network, that it could not, so an
 	// empty stderr also shows nothing is fetched at import
 	checks.True("nothing on stderr", len(res.Stderr) == 0, string(res.Stderr))
+}
+
+// imageEnv is what the image's ENV must set for the venv's libraries, as
+// the app and TestImports run with it: litellm serves the cost map the
+// build compiled in and fetches nothing, and hf-xet writes its own log
+// lines nowhere, rather than printing that it cannot write under the
+// read-only $HOME. The build's libcheck stage, which cannot take the
+// final stage's ENV, runs check-imports.py with the same values.
+var imageEnv = map[string]string{"LITELLM_LOCAL_MODEL_COST_MAP": "True", "HF_XET_LOG_DEST": "/dev/null"}
+
+// envScript prints each variable sys.argv names, as name=value, or
+// name unset.
+const envScript = `import os, sys
+for name in sys.argv[1:]:
+    print(f"{name}={os.environ[name]}" if name in os.environ else f"{name} unset")
+`
+
+// TestImageEnv checks the image's own environment, with nothing added,
+// holds imageEnv, so that taking an ENV line out fails here and not only
+// in a module that then prints.
+func TestImageEnv(t *testing.T) {
+	t.Parallel()
+	image := os.Getenv("IMAGE")
+	if image == "" {
+		t.Skip("IMAGE is unset, so there is no image to test: just acceptance sets it, and ENGINE, to the image just build wrote")
+	}
+	e, err := harness.EngineFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := slices.Sorted(maps.Keys(imageEnv))
+	res, err := e.Run(t.Context(), t, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize),
+		Entrypoint: []string{venvPython}, Args: append([]string{"-I", "-c", envScript}, names...),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := harness.NewChecks(t)
+	var want strings.Builder
+	for _, name := range names {
+		want.WriteString(name + "=" + imageEnv[name] + "\n")
+	}
+	harness.Equal(checks, "the image's ENV sets "+strings.Join(names, " and "), want.String(), string(res.Stdout))
+	checks.True("the script exits 0, with nothing on stderr", res.Code == 0 && len(res.Stderr) == 0, string(res.Stderr))
 }
 
 // site writes a site directory holding files, by path, and a RECORD for

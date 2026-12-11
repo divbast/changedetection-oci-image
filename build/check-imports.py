@@ -289,8 +289,23 @@ def check_playwright(version: str, driver: str, node: str, fail: Callable[[str],
     return f"Playwright {repo.version}, its driver {driver} on DHI's Node {node}"
 
 
-def check_cost_map(path: pathlib.Path, fail: Callable[[str], None]) -> str:
-    """Check litellm serves the cost map at path, compiled in, and its loader takes it as it takes a fetched map."""
+def model_count(native: types.ModuleType, path: pathlib.Path, fail: Callable[[str], None]) -> int:
+    """Return the models in the cost map at path, as litellm's loader counts them, failing if it refuses it."""
+    read = native.NativeModelCostMap.finalize(path.read_bytes())
+    if isinstance(read, native.NativeRejected):
+        fail(f"litellm refuses {path} as a cost map: {read.reason}")
+        return 0
+    return read.model_count
+
+
+def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
+    """Check litellm serves the cost map at path, compiled in, takes it, and it is no smaller than litellm allows.
+
+    By now the map litellm compiled in is the fetched one, so litellm's own
+    shrink guard would compare it with itself: the map is compared here
+    with release, the one litellm's source release carried, both counted
+    by litellm's loader, as litellm compares a fetched map with its own.
+    """
     costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
     constants = importlib.import_module("litellm.constants")
     native = importlib.import_module("litellm.rust_bridge._native")
@@ -310,7 +325,13 @@ def check_cost_map(path: pathlib.Path, fail: Callable[[str], None]) -> str:
     if isinstance(installed, native.NativeRejected):
         fail(f"litellm refuses {path} as a cost map: {installed.reason}")
         return f"litellm refuses {path}"
-    return f"litellm serves the cost map fetched at the build, {installed.model_count} models, compiled in"
+    fetched, released = model_count(native, path, fail), model_count(native, release, fail)
+    if fetched < constants.MODEL_COST_MAP_MAX_SHRINK_RATIO * released:
+        fail(
+            f"{path} holds {fetched} models, fewer than {constants.MODEL_COST_MAP_MAX_SHRINK_RATIO} times "
+            f"the {released} of the map litellm's release carries, which litellm refuses from a fetch"
+        )
+    return f"litellm serves the cost map fetched at the build, compiled in: {fetched} models, the release's {released}"
 
 
 def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
@@ -361,6 +382,12 @@ def main() -> int:
         required=True,
         help="litellm's model cost map the fetch stage downloaded, which the build compiled into litellm",
     )
+    parser.add_argument(
+        "--release-cost-map",
+        type=pathlib.Path,
+        required=True,
+        help="the cost map litellm's source release carried, which the fetched one must not shrink from",
+    )
     parser.add_argument("--playwright", required=True, help="the playwright-python release the Containerfile builds")
     parser.add_argument("--driver", required=True, help="the playwright-core release its driver is")
     parser.add_argument("--node", required=True, help="the release of DHI's Node the driver runs on")
@@ -381,7 +408,7 @@ def main() -> int:
     checks: list[Callable[[], str]] = [
         lambda: check_compiled(args.formats, fail),
         lambda: check_opencv(fail),
-        lambda: check_cost_map(args.cost_map, fail),
+        lambda: check_cost_map(args.cost_map, args.release_cost_map, fail),
         lambda: check_playwright(args.playwright, args.driver, args.node, fail),
         lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), fail),
         lambda: check_bytecode(args.bytecode, fail),

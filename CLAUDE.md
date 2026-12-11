@@ -232,17 +232,26 @@ the same machine.
   the litellm source release against `uv.lock`'s sha256s and that it still
   names that URL, puts the map in place of both copies it carries (the
   top-level JSON its native module compiles in, and the package's backup
-  JSON), and builds the wheel from that tree; `check-imports.py`
-  (`check_cost_map`) proves litellm serves it, compiled in, and that its
-  own loader takes it as it takes a fetched map. No lock or `-check`
-  holds it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
+  JSON), keeping the release's own top-level JSON as
+  `/src/cost-map-release.json`, and builds the wheel from that tree.
+  `check-imports.py` (`check_cost_map`) then checks, in libcheck: litellm
+  loaded its map locally, forced by the variable; the compiled-in map's
+  git blob id and the backup JSON's bytes are the fetched file's;
+  `NativeModelCostMap.bundled(...).install` takes it, which applies only
+  the 50-model floor here, since the bundled map litellm compares with is
+  the fetched one by then; and the fetched map holds at least
+  `MODEL_COST_MAP_MAX_SHRINK_RATIO` (0.5) times the release's models, both
+  counted by `NativeModelCostMap.finalize`, the shrink guard litellm
+  applies to a fetch. No lock or `-check` holds it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
   litellm never fetches it at import; since litellm's switch wins over
   upstream's `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
   `LITELLM_LOCAL_MODEL_COST_MAP=False`, as the README says. The image
   also sets `HF_XET_LOG_DEST=/dev/null`: hf-xet otherwise tries a log
   file under the read-only `$HOME` and prints that it cannot, and
   hf-xet 1.8.0 reads the empty value its documentation gives for the
-  console as unset
+  console as unset. libcheck builds from the toolchain, not the final
+  stage, so it passes both variables to `check-imports.py` itself;
+  `TestImageEnv` holds the image's own ENV to the same values
 - **`test/acceptance/imports`** imports, in the image, under the
   contract, with no network, every top-level module of every
   distribution in `/app/venv`, by `-I` and no `-O`, as PID 1 runs the

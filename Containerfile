@@ -314,9 +314,10 @@ RUN --network=none python3 -m venv /opt/build-jq \
 # native module compiles in and serves under
 # LITELLM_LOCAL_MODEL_COST_MAP=True, and
 # litellm/model_prices_and_context_window_backup.json, which its Python
-# reads. pip writes the wheel's RECORD from what it builds, so the new
-# file's sha256 is the one it records; check-imports.py proves litellm
-# serves the map.
+# reads. The release's own map is kept as /src/cost-map-release.json, for
+# libcheck to compare the fetched one with. pip writes the wheel's RECORD
+# from what it builds, so the new file's sha256 is the one it records;
+# check-imports.py proves litellm serves the map.
 RUN --network=none python3 -m venv /opt/build-litellm \
     && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build.txt \
     && /opt/build-litellm/bin/pip install --no-index --find-links /dl --no-deps --require-hashes -r /src/build-litellm.txt \
@@ -334,6 +335,7 @@ RUN --network=none python3 -m venv /opt/build-litellm \
     && grep -qF "\"${LITELLM_COST_MAP_URL}\"" "${src}/litellm/__init__.py" \
     && test -f "${src}/model_prices_and_context_window.json" \
     && test -f "${src}/litellm/model_prices_and_context_window_backup.json" \
+    && cp "${src}/model_prices_and_context_window.json" /src/cost-map-release.json \
     && cp /src/cost-map.json "${src}/model_prices_and_context_window.json" \
     && cp /src/cost-map.json "${src}/litellm/model_prices_and_context_window_backup.json" \
     && PATH="/opt/build-litellm/bin:${PATH}" /opt/build-litellm/bin/pip wheel --no-index --find-links /dl --no-deps \
@@ -595,11 +597,17 @@ EOF
 # from source loads its compiled modules, and tiktoken its from PyPI's
 # wheel; OpenCV holds the modules asked for alone, with no FFmpeg and no
 # bundled code, and compares two screenshots; litellm serves the cost
-# map the fetch stage downloaded, compiled in, and its own loader takes it;
+# map the fetch stage downloaded, compiled in, its own loader takes it,
+# and it holds at least litellm's shrink ratio of the models the
+# release's own map holds;
 # Playwright is PLAYWRIGHT_VERSION, and its driver runs DHI's Node of
 # NODE_IMAGE's release; every package's requirements are met; the venv
 # holds no pip, setuptools or wheel; and every source file has its
-# bytecode. It runs with -B, so it writes none itself. pdftohtml runs
+# bytecode. It runs with -B, so it writes none itself, and with the two
+# variables the final stage's ENV sets for litellm and hf-xet, given here,
+# since this stage builds from the toolchain and cannot take the final
+# stage's ENV; test/acceptance/imports' TestImageEnv holds the image's own
+# ENV to the same values. pdftohtml runs
 # there once, by the loader: without /proc, which a build cannot mount in
 # the chroot, the loader cannot read where pdftohtml is to resolve its
 # RUNPATH, $ORIGIN/../lib/poppler, when the kernel starts it. The image
@@ -618,6 +626,7 @@ COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
 COPY --from=fetch /src/formats.txt /src/cost-map.json /check/tmp/
+COPY --from=deps /src/cost-map-release.json /check/tmp/
 COPY build/check-imports.py /check/tmp/
 COPY build/check-licences.py build/licences.json /tmp/licences/
 COPY --from=sbom /out/sbom.cdx.json /tmp/licences/
@@ -659,7 +668,7 @@ RUN --network=none while read -r f; do \
     node=${NODE_IMAGE#*:}; \
     node=${node%%-*}; \
     chroot /check /tmp/env HOME=/tmp LITELLM_LOCAL_MODEL_COST_MAP=True HF_XET_LOG_DEST=/dev/null /app/venv/bin/python -I -B /tmp/check-imports.py \
-        --formats /tmp/formats.txt --cost-map /tmp/cost-map.json --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
+        --formats /tmp/formats.txt --cost-map /tmp/cost-map.json --release-cost-map /tmp/cost-map-release.json --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
         /app/venv/lib /app/changedetectionio /app/changedetection.py; \
     chroot /check "${interp}" /usr/local/bin/pdftohtml -v >/tmp/pdftohtml 2>&1 || true; \
     cat /tmp/pdftohtml; \
