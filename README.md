@@ -673,6 +673,9 @@ digest, run as its README says.
     capability, no new privileges, a read-only root, uid 65532, the image's
     program as PID 1, no shell, no system package manager, 5000 the only
     port, no traffic out, and the health check
+  - `TestImports`: every top-level module of every package in the app's
+    venv imports, as the app runs, with no network; PyYAML's `_yaml`
+    alone fails, as DHI's libyaml does not build it
   - `TestFirstStartEmptyDatastore`: on a new volume, the app starts,
     becomes healthy, says no browser is set up, and everything it writes
     is 65532's

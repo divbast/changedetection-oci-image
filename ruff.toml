@@ -30,6 +30,9 @@ ignore = [
 # pip_check.py, which the app stage runs by its path, sits beside
 # sources.toml, not in a package
 "python/*.py" = ["INP001"]
+# The import test's script, which the test embeds and the venv's Python
+# runs with -c, is no package either
+"test/acceptance/imports/imports.py" = ["INP001"]
 
 [lint.flake8-copyright]
 # Every file's notice is its REUSE header

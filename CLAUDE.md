@@ -243,6 +243,12 @@ the same machine.
   file under the read-only `$HOME` and prints that it cannot, and
   hf-xet 1.8.0 reads the empty value its documentation gives for the
   console as unset
+- **`test/acceptance/imports`** imports, in the image, under the
+  contract, with no network, every top-level module of every
+  distribution in `/app/venv`, by `-I` and no `-O`, as PID 1 runs the
+  app. PyYAML's `_yaml` must fail, and alone: DHI's libyaml does not
+  build PyYAML's C extension, as `check-imports.py` says. Once `_yaml`
+  imports, the test fails until the exception is taken out
 - **Playwright's tags bound Renovate.** `python/renovate-bounds.json`, a
   preset `renovate.json` extends, holds playwright-python's tags to the
   range upstream's Dockerfile asks of `playwright` (`PlaywrightTags`),
