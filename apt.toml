@@ -20,7 +20,7 @@ date = "20261210205556"
 
 [[stage]]
 name = "toolchain"
-image = "dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5a79974fe4718f254587af336b5d3e96ba8"
+image = "dhi.io/python:3.15.3-debian13-dev@sha256:5dac1c7168d9ccc060e764ebed33d5337135701c7d6bad5e58674ee149aa6041"
 kind = "install"
 packages = [
   "binutils=2.44-3+deb13u0+dhi10",
@@ -52,8 +52,8 @@ packages = [
 # installed packages, so only what the runtime lacks is locked.
 [[stage]]
 name = "runtimelibs"
-image = "dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5a79974fe4718f254587af336b5d3e96ba8"
-status_image = "dhi.io/python:3.15.2-debian13@sha256:404f224b8cd786c97582f346b37ad4ad4db88adf50854a2806f491a5b9e5d23f"
+image = "dhi.io/python:3.15.3-debian13-dev@sha256:5dac1c7168d9ccc060e764ebed33d5337135701c7d6bad5e58674ee149aa6041"
+status_image = "dhi.io/python:3.15.3-debian13@sha256:47987f0722d43e4e3f750af4a3f4d1bd7f8354405d0429f1eb65f24331dd68ca"
 kind = "download"
 packages = [
   "libgcrypt20=1.11.0-7+deb13u1+dhi1",
