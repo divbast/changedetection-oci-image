@@ -24,7 +24,7 @@ image = "dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2175597de6b5
 kind = "install"
 packages = [
   "binutils=2.44-3+deb13u0+dhi10",
-  "cargo=1.100.1-1",
+  "cargo=1.100.1-2",
   "cmake=3.31.6-2+deb13u0+dhi0",
   "curl=8.14.1-2+deb13u7+dhi2",
   "g++=4:14.2.0-1+deb13u0+dhi0",
@@ -43,7 +43,7 @@ packages = [
   "locales=2.41-12+deb13u6+dhi0",
   "make=4.4.1-2+deb13u0+dhi1",
   "pkgconf=1.8.1-4+deb13u0+dhi1",
-  "rustc=1.100.1-1",
+  "rustc=1.100.1-2",
   "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
 ]
 

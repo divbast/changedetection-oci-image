@@ -29,7 +29,7 @@
         {"package": "binutils-common=2.44-3+deb13u0+dhi10", "sha256": "d13472a8d490be351efe394ec514c64f62b06dd78efd626a176be051e9cd8a13"},
         {"package": "binutils-x86-64-linux-gnu=2.44-3+deb13u0+dhi10", "sha256": "e073021ea359e0aed8e9d209c83d35775227dddf11fa375e02a289ee0138b051"},
         {"package": "binutils=2.44-3+deb13u0+dhi10", "sha256": "19bae588209cc2dbbb57ddad4ab322eee2e894da2879a664f07547fc325c1786"},
-        {"package": "cargo=1.100.1-1", "sha256": "aefc0537d8265ba6eae2cb8a81848a1fe8fa28f80aae5b4cb5ae5d2df9e7d39a"},
+        {"package": "cargo=1.100.1-2", "sha256": "1d7a360636fa36146c69e649a36a4df82f1d6cc9d42bb9a37ab9519d1d109332"},
         {"package": "cmake-data=3.31.6-2+deb13u0+dhi0", "sha256": "00ea41f0645f9f1010c29c5de4ef0f64aca02282f976659c473f9ee9e7ce1d24"},
         {"package": "cmake=3.31.6-2+deb13u0+dhi0", "sha256": "23901d1218411cafd176c6e8478725f039901fc06de374f845e228746126ad29"},
         {"package": "cpp-14-x86-64-linux-gnu=14.2.0-19+deb13u0+dhi9", "sha256": "c3471609347a90f9bae53e252beebdf39c2e168b03f52e7d7d4ddca7ba360d8f"},
@@ -126,14 +126,14 @@
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "ea64e7c11d0e38f2a7a5c028f527a06ccb92f1debc133aa4cd9e852b41bdf11c"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "ab3fe6a4a00e0d911c9e2dc43c3e062ab43e53caae17c1f2fe84e97aec471ccc"},
         {"package": "procps=2:4.0.4-9+deb13u0+dhi0", "sha256": "82af4e71a7d39d770daba277eaf7c4532152ac924148521233a3b4e948999b56"},
-        {"package": "rustc=1.100.1-1", "sha256": "052b8412948331ad24df7b715be3ece88c8ca91d1cd951fa37fe080979f48275"},
+        {"package": "rustc=1.100.1-2", "sha256": "eb560fa6da4141ee5b8d02f5555fbbc0cb34a44b079ff86ef6fa3c867b62c21b"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "6d88021d01df3fccd4d0c594e383275a8432d764c6cf695c1206484becb0662e"}
       ],
       "arm64": [
         {"package": "binutils-aarch64-linux-gnu=2.44-3+deb13u0+dhi10", "sha256": "bd45ff30039a304bde527ae4a4a61200cd4884d71aeecb194793fea59eebd519"},
         {"package": "binutils-common=2.44-3+deb13u0+dhi10", "sha256": "64fcf456fedc6dff1d809628962d0170fc413e44bde6fc3ccdccca1e77dd0363"},
         {"package": "binutils=2.44-3+deb13u0+dhi10", "sha256": "16e20254ced308fb7925f6446149ba89bdb1e443dee12bce94f70d6c9f11b9af"},
-        {"package": "cargo=1.100.1-1", "sha256": "9c812d3a0ee89401f8fe6baeb3b70ed4a7641e1a45fde23d37f5629bcd56426d"},
+        {"package": "cargo=1.100.1-2", "sha256": "560de3e0263b052e30baa6445f89b3cc8a2fa05ee0865c3501cb2ae49ccee2c6"},
         {"package": "cmake-data=3.31.6-2+deb13u0+dhi0", "sha256": "00ea41f0645f9f1010c29c5de4ef0f64aca02282f976659c473f9ee9e7ce1d24"},
         {"package": "cmake=3.31.6-2+deb13u0+dhi0", "sha256": "5618a37d734296c300dadae70c28c06faa1093ea788f10c4672b412473ebe0c2"},
         {"package": "cpp-14-aarch64-linux-gnu=14.2.0-19+deb13u0+dhi9", "sha256": "fca69e8b626bbdb301cc284d31eeb9ca549f2f1ee3f778fa9ae7ce6388b20b33"},
@@ -229,10 +229,10 @@
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "413cc7314c183063891eb7c203497e2cd99bde5c59e742be9d531a2197aa37ca"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "6119a72a67281bd265b24c516ec2ff929625fa8681ef34a1bc00da5485727062"},
         {"package": "procps=2:4.0.4-9+deb13u0+dhi0", "sha256": "0deef2c73b425685069c2898925dd6d078bdf3cf435bd86fbefcfd0d920b2f87"},
-        {"package": "rustc=1.100.1-1", "sha256": "2f1907ace3112c32ec024cd32d919e8939a65b7a4ceb9b6d007bd451149bbb1a"},
+        {"package": "rustc=1.100.1-2", "sha256": "0e79eef3246967b78452e5eb1ae90f5948743aae55e38043d2da9a8c7039a445"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:835ef35328d89cc82dd9b244a3dbd07416c10a827e7163923b1b7fbac8635c16"
+      "inputs": "sha256:b121f70523f57624f9645d4f37c99ee2bff4fb9f11b15d15a30d53f9f2715bf6"
     }
   }
 }
