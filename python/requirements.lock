@@ -241,8 +241,8 @@ httpx2==2.18.1 \
     --hash=sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372
 
 # pins.txt: needed by litellm 1.111.1, tokenizers 0.23.3, which require it, though upstream's list leaves it out
-huggingface-hub==2.6.0 \
-    --hash=sha256:d3b9bd106a477dc45cff89c2dff8877ea5bb6938c0b8427dba02a8a7f6fcbe79
+huggingface-hub==2.7.0 \
+    --hash=sha256:25ba03433b07d6283d9e2e44dec70dc81995018c2800d72653dcb2ec2a2f8ad6
 
 # pins.txt: needed by h2 4.4.1, which requires it, though upstream's list leaves it out
 hyperframe==6.1.0 \
