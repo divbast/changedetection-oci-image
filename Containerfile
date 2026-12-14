@@ -471,14 +471,17 @@ RUN retry() { \
 # Bytecode, at optimisation level 0, as the app runs, compiled now since
 # the root is read-only at run time: a hash-based .pyc that is never
 # checked against its source needs no timestamp, so the same sources give
-# the same files.
+# the same files. pip installs with --no-compile and compileall forces
+# (-f): compileall leaves a file it finds current whatever mode it is asked
+# for, so a timestamp .pyc pip or a build step wrote would stay, and goes
+# stale once the export rewrites every mtime.
 FROM deps AS app
 COPY --from=playwright /wheels/ /wheels/
 COPY --from=source /src /src
 COPY pyproject.toml python/pip_check.py /pins/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN --network=none python3 -m venv --without-pip /app/venv \
-    && /opt/build/bin/pip --python /app/venv/bin/python install --no-index --no-deps /wheels/*.whl \
+    && /opt/build/bin/pip --python /app/venv/bin/python install --no-index --no-deps --no-compile /wheels/*.whl \
     && python3 -I /pins/pip_check.py /pins/pyproject.toml /opt/build/bin/pip --python /app/venv/bin/python check \
     && site=$(/app/venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))') \
     && test -x "${site}/playwright/driver/node" \
@@ -496,7 +499,7 @@ RUN --network=none python3 -m venv --without-pip /app/venv \
     && install -d /opt/plugins \
     && echo /opt/plugins >"${site}/divbast-plugins.pth" \
     && /app/venv/bin/python -I -B -c 'import sys; p = sys.path; s = sys.argv[1]; sys.exit(0 if s in p and "/opt/plugins" in p and p.index("/opt/plugins") > p.index(s) else "ERROR: /opt/plugins is not on the path after %s: %s" % (s, p))' "${site}" \
-    && python3 -m compileall -q -j0 --invalidation-mode unchecked-hash /app/venv/lib /app/changedetectionio /app/changedetection.py
+    && python3 -m compileall -q -f -j0 --invalidation-mode unchecked-hash /app/venv/lib /app/changedetectionio /app/changedetection.py
 
 # The 17 locales upstream's image generates, one for each UI translation,
 # so prices and numbers read as each language writes them, built with

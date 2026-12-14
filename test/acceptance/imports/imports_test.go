@@ -278,3 +278,49 @@ func TestJudge(t *testing.T) {
 		})
 	}
 }
+
+// pycFlags is the script that prints every .pyc under the app's trees
+// whose header is not an unchecked hash (flags 1), one path a line, then a
+// count line.
+const pycFlags = `import pathlib, struct
+bad = []
+n = 0
+for root in ("/app/venv/lib", "/app/changedetectionio"):
+    for p in pathlib.Path(root).rglob("*.pyc"):
+        n += 1
+        with open(p, "rb") as f:
+            flags = struct.unpack("<I", f.read(8)[4:8])[0]
+        if flags != 1:
+            bad.append(f"{p} flags={flags}")
+print("\n".join(bad))
+print(f"{len(bad)} of {n} .pyc files are not unchecked-hash")
+`
+
+// TestBytecodeUncheckedHash fails on any .pyc the image's Python would
+// check against its source. Such a file is rewritten in memory whenever
+// the source's mtime moves, as an OCI export with rewrite-timestamp
+// moves every one, so the app compiles at each start what the build
+// compiled already, and prints the compiler's warnings. pip writes
+// timestamp files unless told not to, and compileall leaves a file it
+// finds current, whatever mode it is asked for.
+func TestBytecodeUncheckedHash(t *testing.T) {
+	t.Parallel()
+	image := os.Getenv("IMAGE")
+	if image == "" {
+		t.Skip("IMAGE is unset, so there is no image to test: just acceptance sets it, and ENGINE, to the image just build wrote")
+	}
+	e, err := harness.EngineFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Run(t.Context(), t, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize),
+		Entrypoint: []string{venvPython}, Args: []string{"-I", "-c", pycFlags},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := harness.NewChecks(t)
+	out := string(res.Stdout)
+	checks.True("every .pyc is an unchecked hash", res.Code == 0 && strings.HasPrefix(out, "\n0 of "), out)
+}
