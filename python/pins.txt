@@ -521,7 +521,7 @@ pyproject-metadata==0.12.1
 ninja==1.13.2
 
 # builds rapidfuzz from source
-scikit-build-core==1.1.2
+scikit-build-core==1.2.0
 
 # builds opencv-python-headless from source
 scikit-build==1.0.0
