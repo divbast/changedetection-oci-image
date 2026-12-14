@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import sysconfig
+import tomllib
 import types
 lazy from collections.abc import Callable
 
@@ -306,6 +307,18 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
     with release, the one litellm's source release carried, both counted
     by litellm's loader, as litellm compares a fetched map with its own.
     """
+    try:
+        return cost_map_summary(path, release, fail)
+    except (ImportError, AttributeError, KeyError, TypeError) as e:
+        fail(
+            f"litellm's internals check_cost_map reads have moved ({type(e).__name__}: {e}); "
+            "update check_cost_map in build/check-imports.py to the litellm release uv.lock names"
+        )
+        return "litellm's cost map was not checked"
+
+
+def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
+    """Run check_cost_map's checks, which read litellm's private modules, and return what they found."""
     costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
     constants = importlib.import_module("litellm.constants")
     native = importlib.import_module("litellm.rust_bridge._native")
@@ -334,8 +347,18 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
     return f"litellm serves the cost map fetched at the build, compiled in: {fetched} models, the release's {released}"
 
 
-def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
-    """Check each installed package's requirements are met, as pip check reads them, with no extra."""
+def dropped(pyproject: pathlib.Path) -> set[str]:
+    """Return the names pyproject's override-dependencies drops, as python/pip_check.py reads them."""
+    with pyproject.open("rb") as f:
+        overrides = tomllib.load(f).get("tool", {}).get("uv", {}).get("override-dependencies", [])
+    return {canonical(re.split(r"[\s;<>=!~\[]", o, maxsplit=1)[0]) for o in overrides}
+
+
+def check_requirements(site: pathlib.Path, drops: set[str], fail: Callable[[str], None]) -> str:
+    """Check each installed package's requirements are met, as pip check reads them, with no extra.
+
+    A requirement the project drops, by [tool.uv] override-dependencies, may be missing.
+    """
     requirements = importlib.import_module("packaging.requirements")
     have = {canonical(d.metadata["Name"]): d.version for d in importlib.metadata.distributions(path=[str(site)])}
     for name in sorted(have.keys() & INSTALLERS):
@@ -346,6 +369,8 @@ def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
             if req.marker is not None and not req.marker.evaluate({"extra": ""}):
                 continue
             installed = have.get(canonical(req.name))
+            if installed is None and canonical(req.name) in drops:
+                continue
             if installed is None:
                 fail(f"{dist.metadata['Name']} {dist.version} requires {req}, which is not installed")
             elif not req.specifier.contains(installed, prereleases=True):
@@ -388,6 +413,12 @@ def main() -> int:
         required=True,
         help="the cost map litellm's source release carried, which the fetched one must not shrink from",
     )
+    parser.add_argument(
+        "--pyproject",
+        type=pathlib.Path,
+        required=True,
+        help="the project's pyproject.toml, whose override-dependencies name the requirements the venv does without",
+    )
     parser.add_argument("--playwright", required=True, help="the playwright-python release the Containerfile builds")
     parser.add_argument("--driver", required=True, help="the playwright-core release its driver is")
     parser.add_argument("--node", required=True, help="the release of DHI's Node the driver runs on")
@@ -405,18 +436,26 @@ def main() -> int:
             importlib.import_module(module)
         except ImportError as e:
             fail(f"{module} does not import: {e}")
-    checks: list[Callable[[], str]] = [
-        lambda: check_compiled(args.formats, fail),
-        lambda: check_opencv(fail),
-        lambda: check_cost_map(args.cost_map, args.release_cost_map, fail),
-        lambda: check_playwright(args.playwright, args.driver, args.node, fail),
-        lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), fail),
-        lambda: check_bytecode(args.bytecode, fail),
+    checks: list[tuple[str, Callable[[], str]]] = [
+        ("check_compiled", lambda: check_compiled(args.formats, fail)),
+        ("check_opencv", lambda: check_opencv(fail)),
+        ("check_cost_map", lambda: check_cost_map(args.cost_map, args.release_cost_map, fail)),
+        ("check_playwright", lambda: check_playwright(args.playwright, args.driver, args.node, fail)),
+        (
+            "check_requirements",
+            lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), dropped(args.pyproject), fail),
+        ),
+        ("check_bytecode", lambda: check_bytecode(args.bytecode, fail)),
     ]
-    # Each check's summary only when it found nothing wrong
-    for check in checks:
+    # Each check's summary only when it found nothing wrong. A check that
+    # raises fails, and the rest still run, so one round shows every failure.
+    for name, check in checks:
         before = len(failures)
-        summary = check()
+        try:
+            summary = check()
+        except Exception as e:  # noqa: BLE001 # whatever it is, it is this check's failure, and the others must run
+            fail(f"{name} raised {type(e).__name__}: {e}")
+            continue
         if len(failures) == before:
             say(summary)
     return 1 if failures else 0

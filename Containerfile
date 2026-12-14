@@ -141,7 +141,8 @@ RUN --network=none export UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never; \
     for set in build build-jq build-litellm build-playwright; do \
         uv export --project /src --frozen --no-emit-project --hashes --only-group "${set}" -o "/src/${set}.txt"; \
     done; \
-    [[ "${PYTHON_FROM_SOURCE}" =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]]; \
+    [[ "${PYTHON_FROM_SOURCE}" =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]] \
+        || { echo "ERROR: PYTHON_FROM_SOURCE is ${PYTHON_FROM_SOURCE}, which must be package names, lower case, joined by commas" >&2; exit 1; }; \
     printf -- '--only-binary :all:\n--no-binary %s\n' "${PYTHON_FROM_SOURCE}" >/src/formats.txt
 RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
@@ -186,7 +187,8 @@ RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
         "$@"; \
     }; \
-    [[ "${LITELLM_COST_MAP_URL}" == https://* ]]; \
+    [[ "${LITELLM_COST_MAP_URL}" == https://* ]] \
+        || { echo "ERROR: LITELLM_COST_MAP_URL is ${LITELLM_COST_MAP_URL}, which must be an https:// URL" >&2; exit 1; }; \
     retry curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o /src/cost-map.json "${LITELLM_COST_MAP_URL}"; \
     python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], "rb")); sys.exit(0 if isinstance(m, dict) and m else f"{sys.argv[1]}: not a JSON object with entries")' \
         /src/cost-map.json
@@ -324,23 +326,29 @@ RUN --network=none python3 -m venv /opt/build-litellm \
     && awk \
         '/^#/ { next } /^[^ ]/ { name = $1; sub(/[=;].*/, "", name); keep = name == "litellm" } keep' \
         /src/app.txt >/tmp/litellm.txt \
-    && test "$(grep -c '^litellm==' /tmp/litellm.txt)" = 1 \
+    && { [ "$(grep -c '^litellm==' /tmp/litellm.txt)" = 1 ] \
+        || { echo "ERROR: litellm: /src/app.txt must name litellm== exactly once, and names it $(grep -c '^litellm==' /tmp/litellm.txt) times" >&2; exit 1; }; } \
     && version=$(sed -n 's/^litellm==\([^ ;]*\).*/\1/p' /tmp/litellm.txt) \
     && sdist="/dl/litellm-${version}.tar.gz" \
     && sum=$(sha256sum "${sdist}" | cut -d ' ' -f 1) \
-    && grep -qF -- "--hash=sha256:${sum}" /tmp/litellm.txt \
+    && { grep -qF -- "--hash=sha256:${sum}" /tmp/litellm.txt \
+        || { echo "ERROR: litellm ${version}: ${sdist} has sha256 ${sum}, which uv.lock (as /src/app.txt) does not hold for it" >&2; exit 1; }; } \
     && install -d /tmp/litellm \
     && tar -xzf "${sdist}" -C /tmp/litellm \
     && src="/tmp/litellm/litellm-${version}" \
-    && grep -qF "\"${LITELLM_COST_MAP_URL}\"" "${src}/litellm/__init__.py" \
-    && test -f "${src}/model_prices_and_context_window.json" \
-    && test -f "${src}/litellm/model_prices_and_context_window_backup.json" \
+    && { grep -qF "\"${LITELLM_COST_MAP_URL}\"" "${src}/litellm/__init__.py" \
+        || { echo "ERROR: litellm ${version}: ${src}/litellm/__init__.py does not name ${LITELLM_COST_MAP_URL} as where it fetches its cost map; the cost-map swap needs it" >&2; exit 1; }; } \
+    && { [ -f "${src}/model_prices_and_context_window.json" ] \
+        || { echo "ERROR: litellm ${version}: its source release has no model_prices_and_context_window.json at ${src}; the cost-map swap needs it" >&2; exit 1; }; } \
+    && { [ -f "${src}/litellm/model_prices_and_context_window_backup.json" ] \
+        || { echo "ERROR: litellm ${version}: its source release has no litellm/model_prices_and_context_window_backup.json at ${src}; the cost-map swap needs it" >&2; exit 1; }; } \
     && cp "${src}/model_prices_and_context_window.json" /src/cost-map-release.json \
     && cp /src/cost-map.json "${src}/model_prices_and_context_window.json" \
     && cp /src/cost-map.json "${src}/litellm/model_prices_and_context_window_backup.json" \
     && PATH="/opt/build-litellm/bin:${PATH}" /opt/build-litellm/bin/pip wheel --no-index --find-links /dl --no-deps \
         --no-build-isolation --check-build-dependencies -w /wheels "${src}" \
-    && test -f "/wheels/litellm-${version}-"*.whl \
+    && { compgen -G "/wheels/litellm-${version}-*.whl" >/dev/null \
+        || { echo "ERROR: litellm ${version}: pip wheel left no /wheels/litellm-${version}-*.whl" >&2; exit 1; }; } \
     && rm -rf /tmp/litellm.txt /tmp/litellm /opt/build-litellm
 
 # Playwright, from playwright-python's tag, by commit, which git checks
@@ -626,6 +634,7 @@ COPY --from=app /opt/plugins /check/opt/plugins
 COPY --from=poppler /pdftohtml /check/usr/local/bin/pdftohtml
 COPY --from=poppler /lib/ /check/usr/local/lib/poppler/
 COPY --from=fetch /src/formats.txt /src/cost-map.json /check/tmp/
+COPY pyproject.toml /check/tmp/
 COPY --from=deps /src/cost-map-release.json /check/tmp/
 COPY build/check-imports.py /check/tmp/
 COPY build/check-licences.py build/licences.json /tmp/licences/
@@ -668,7 +677,7 @@ RUN --network=none while read -r f; do \
     node=${NODE_IMAGE#*:}; \
     node=${node%%-*}; \
     chroot /check /tmp/env HOME=/tmp LITELLM_LOCAL_MODEL_COST_MAP=True HF_XET_LOG_DEST=/dev/null /app/venv/bin/python -I -B /tmp/check-imports.py \
-        --formats /tmp/formats.txt --cost-map /tmp/cost-map.json --release-cost-map /tmp/cost-map-release.json --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
+        --formats /tmp/formats.txt --pyproject /tmp/pyproject.toml --cost-map /tmp/cost-map.json --release-cost-map /tmp/cost-map-release.json --playwright "${PLAYWRIGHT_VERSION}" --driver "${PLAYWRIGHT_DRIVER_VERSION}" --node "${node}" \
         /app/venv/lib /app/changedetectionio /app/changedetection.py; \
     chroot /check "${interp}" /usr/local/bin/pdftohtml -v >/tmp/pdftohtml 2>&1 || true; \
     cat /tmp/pdftohtml; \
