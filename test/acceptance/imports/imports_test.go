@@ -323,4 +323,5 @@ func TestBytecodeUncheckedHash(t *testing.T) {
 	checks := harness.NewChecks(t)
 	out := string(res.Stdout)
 	checks.True("every .pyc is an unchecked hash", res.Code == 0 && strings.HasPrefix(out, "\n0 of "), out)
+	checks.True("the app's trees hold .pyc files at all", !strings.HasPrefix(out, "\n0 of 0 "), out)
 }
