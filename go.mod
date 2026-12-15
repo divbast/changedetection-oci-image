@@ -3,7 +3,7 @@
 
 module github.com/divbast/changedetection-oci-image
 
-go 1.27.4
+go 1.27.5
 
 // divbast-pins reads python/sources.toml, which people edit, and must
 // refuse a key it does not know, and reads uv.lock, the pyproject.toml of
