@@ -16,9 +16,18 @@ import (
 // procDir is where the kernel lists the container's processes.
 const procDir = "/proc"
 
-// watchingFile is what watchXvfb writes once it watches, and before its
-// first look, so a test knows it can start the browser.
-const watchingFile = "/tmp/fakes-xvfb-watching"
+// watchingName is the name, in the temporary directory, of what watchXvfb
+// writes once it watches, and before its first look, so a test knows it
+// can start the browser. Both subcommands, `xvfb` and `watching`, run as
+// separate processes and find it by this name.
+const watchingName = "fakes-xvfb-watching"
+
+// watchingFile is where watchingName is: the temporary directory, which in
+// the container is /tmp, the one place its read-only filesystem lets it
+// write.
+func watchingFile() string {
+	return filepath.Join(os.TempDir(), watchingName)
+}
 
 // xvfbEvery is how often watchXvfb looks: a fetch keeps its browser for a
 // few seconds, so a look every 20 ms cannot miss it.
@@ -41,7 +50,7 @@ func watchXvfb(seconds string) error {
 		return fmt.Errorf("xvfb: %q is not a whole number of seconds", seconds)
 	}
 	deadline := time.Now().Add(time.Duration(n) * time.Second)
-	if err = os.WriteFile(watchingFile, nil, 0o600); err != nil {
+	if err = os.WriteFile(watchingFile(), nil, 0o600); err != nil {
 		return fmt.Errorf("xvfb: %w", err)
 	}
 	for time.Now().Before(deadline) {
@@ -58,7 +67,7 @@ func watchXvfb(seconds string) error {
 // watching reports, with its error, whether watchXvfb has started to
 // watch.
 func watching() error {
-	if _, err := os.Stat(watchingFile); err != nil {
+	if _, err := os.Stat(watchingFile()); err != nil {
 		return fmt.Errorf("xvfb: not watching yet: %w", err)
 	}
 	return nil
