@@ -4,6 +4,7 @@
 package pins
 
 import (
+	"bytes"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -183,7 +184,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 // crateServer serves registry as static.crates.io does, each crate a
 // .crate archive with its Cargo.toml after other files, and counts the
 // requests.
-func crateServer(t *testing.T, crates map[string]string) *CratesIO {
+func crateServer(t *testing.T, crates map[string]string) *Upstream {
 	t.Helper()
 	archives := map[string][]byte{}
 	for nv, manifest := range crates {
@@ -200,7 +201,7 @@ func crateServer(t *testing.T, crates map[string]string) *CratesIO {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
-	return &CratesIO{Base: srv.URL, Client: srv.Client(), Delays: []time.Duration{}}
+	return &Upstream{Client: srv.Client(), Delays: []time.Duration{}, Crates: &CratesIO{Base: srv.URL}}
 }
 
 // TestShippedCrates reads the crates a maturin build compiles in, as the
@@ -362,9 +363,10 @@ func TestCratesIORetries(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	c := &CratesIO{Base: srv.URL, Client: srv.Client(), Delays: []time.Duration{0, 0}}
+	var log bytes.Buffer
+	up := &Upstream{Client: srv.Client(), Delays: []time.Duration{0, 0}, Log: &log, Crates: &CratesIO{Base: srv.URL}}
 	for range 2 {
-		if got, err := c.Manifest(t.Context(), "cc", "1.0.0"); err != nil || string(got) != registry["cc-1.0.0"] {
+		if got, err := up.Crates.Manifest(t.Context(), up, "cc", "1.0.0"); err != nil || string(got) != registry["cc-1.0.0"] {
 			t.Fatalf("Manifest() = %q, %v; want cc's Cargo.toml", got, err)
 		}
 	}
@@ -372,6 +374,9 @@ func TestCratesIORetries(t *testing.T) {
 	defer mu.Unlock()
 	if tries != 3 {
 		t.Errorf("crates.io asked %d times; want 3: two failures, then once", tries)
+	}
+	if n := strings.Count(log.String(), "retrying"); n != 2 {
+		t.Errorf("log =\n%s\nwant each of the 2 retries logged", log.String())
 	}
 }
 
@@ -403,7 +408,7 @@ func TestShippedCratesOutage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		o := &outage{fail: "cc"}
-		c := &CratesIO{Base: CratesBase, Client: &http.Client{Transport: o}}
+		c := &Upstream{Client: &http.Client{Transport: o}, Crates: &CratesIO{Base: CratesBase}}
 		start := time.Now()
 		_, err := ShippedCrates(t.Context(), c, "pkg", rustSdist())
 		took := time.Since(start)
@@ -411,7 +416,7 @@ func TestShippedCratesOutage(t *testing.T) {
 			t.Fatalf("ShippedCrates() with crates.io down = %v; want an error naming cc 1.0.0, static.crates.io and the 503", err)
 		}
 		// cc's three waits, and nothing more
-		if want := 130 * time.Second; took != want {
+		if want := 40 * time.Second; took != want {
 			t.Errorf("ShippedCrates() with crates.io down took %s; want %s, cc's tries alone", took, want)
 		}
 		if strings.Count(err.Error(), "pkg's crate") != 1 {
@@ -423,7 +428,7 @@ func TestShippedCratesOutage(t *testing.T) {
 		}
 	})
 	synctest.Test(t, func(t *testing.T) {
-		c := &CratesIO{Base: CratesBase, Client: &http.Client{Transport: &outage{fail: "none"}}}
+		c := &Upstream{Client: &http.Client{Transport: &outage{fail: "none"}}, Crates: &CratesIO{Base: CratesBase}}
 		start := time.Now()
 		_, err := ShippedCrates(t.Context(), c, "pkg", rustSdist())
 		if took := time.Since(start); err == nil || took != CratesBudget || !strings.Contains(err.Error(), "static.crates.io") || !strings.Contains(err.Error(), "did not give every crate within 3m0s") {

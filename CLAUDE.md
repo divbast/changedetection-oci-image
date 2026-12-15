@@ -148,156 +148,140 @@ the same machine.
 
 ## The Python packages
 
-- **`go run ./cmd/divbast-pins` writes the locks**, and
-  `go run ./cmd/divbast-pins -check` fails, with a diff, when any is stale.
-  `just lint` runs the check. It reads:
-  - `python/requirements.in`: one `-r` line naming upstream's
-    `requirements.txt` at `${CHANGEDETECTION_COMMIT}`;
-  - `python/pins.txt`: what upstream leaves unpinned, what a package needs
-    that upstream's list leaves out, and the build backends, each under a
-    comment saying which;
-  - the Containerfile's DHI Python, and its `CHANGEDETECTION_COMMIT`,
-    `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`.
-- **An upstream release moves pins.txt in its own pull request.** Its
-  post-upgrade run (`FollowUpstreamRequirements`, which only the run
-  without `-check` does) writes pins.txt to follow upstream's new
-  `requirements.txt` before the locks: each `# upstream leaves it
-  unpinned:` comment says upstream's new requirement; a pin outside it
-  moves to the newest release in it, and one inside it stays; a package
-  upstream now leaves unpinned is pinned under that comment, in name
-  order; the pin of a package upstream now pins with `==`, of any kind
-  but a build backend, goes; and the pin of a package upstream no longer
-  names goes, unless a package of the lock still requires it, when it
-  stays as one that package needs. Then it settles the lock as `pip
-  check` reads it, one change at a time and reading the lock again after
-  each, so a release it replaced asks nothing: upstream's ranges first,
-  then each pin a requirement of a locked release no longer meets moves,
-  up or down, and each requirement nothing pins is pinned under
-  `# needed by`, until nothing changes; a new `# needed by` pin nothing
-  requires once it settles is left out. Build backends are never
-  touched. Each release it takes meets upstream and every package of the
-  lock that asks for it, is final, not yanked, and uploaded at least 3
-  days ago. A pin that cannot move waits while another can, since that
-  move may take away what holds it. The run takes the first move it can,
-  in name order, and does not search, so a release taken early can hold
-  a pin another order would have freed; once the lock settles, each pin
-  the run moved or added is raised to the newest release the settled
-  lock allows. A run that cannot settle (no pin can move, for want of a
-  release, one old enough, or a requirement upstream's own `==` pin does
-  not meet, or the lock comes back to one it held before) fails, naming
-  every package held and why, for a person to pin; one held only by a
-  release's age goes green once Renovate runs it again. A package it
-  would add that builds from source is refused, naming it, since its
-  build backends are a person's to pin; and a new package whose licence
-  its metadata does not give as an SPDX expression still needs its
-  `build/licences.json` entry read by a person, as below. `-check` writes
-  nothing: it fails on a pins.txt behind upstream's list, saying what
-  changed and that the run without it writes pins.txt
-- **It writes** `python/requirements.lock`, `python/build.lock` (the
-  venv every source build shares), a `python/build-<package>.lock` for
-  each package pins.txt pins backends for the build of alone, under
-  `# builds <package> alone` (jq, litellm and Playwright, each of which
-  asks for a backend at a version no other build takes; that build's
-  venv takes build.lock, then its own lock over it),
-  `python/files.txt` (every file by sha256 and URL),
-  `python/renovate-bounds.json` (a Renovate preset `renovate.json`
-  extends), `ty.toml`'s `python-version` and `ruff.toml`'s
-  `target-version`, the Containerfile's `PLAYWRIGHT_DRIVER_VERSION` and
-  `PLAYWRIGHT_CORE_SHA512`, and pins.txt's
-  pins for each build alone, at the versions that package's own
-  `pyproject.toml` pins with `==` in `[build-system]`: Playwright's from
-  its tag, jq's and litellm's from the source release the lock takes,
-  read from the archive, checked by its sha256, and never run. Renovate
-  proposes none of those pins itself; the package's own pull request moves
-  them, and the tool fails when a build venv misses what its
-  `[build-system]` asks for
-- **A package may be pinned once for each environment**: the runtime,
-  build.lock, and each package's build alone. A build.lock pin's comment
-  says `builds <packages> from source`, which Renovate's manager for those
-  lines reads, and a pin for one build alone says `builds <package>
-  alone`; the depType each manager gives a line keeps a rule for one
-  environment's pin off another's. A build.lock comment may name only
-  packages the lock builds from source, so a pin left behind by a build
-  that went fails the check
-- **A source release with Rust code and no Cargo.lock** fails the build.
-  tiktoken's carries none, nor does its tag, so it is the one package the
-  lock takes PyPI's compiled wheels of, one for each architecture, by
-  name in `internal/pins`' `CompiledWheelReason`; any other package with
-  no source release to build is refused, and so is any other compiled
-  wheel in requirements.lock
-- **A build venv takes pure wheels**, but for the build tools
-  `CompiledBuildToolReason` names, which only run while the image builds
-  and never reach it: maturin, ninja, librt and ast-serialize
-- **Which file each package installs from:** its pure wheel when that is
-  all the wheels it ships; otherwise its source release, built in the image
-  against DHI's libraries. A package that ships compiled wheels beside a
-  pure one, as aiohttp does, is built from source, so it keeps its C code
-- **Both architectures:** every requirements file is read for x86_64 and
-  aarch64, and the tool refuses one that asks for different packages on
-  each, since the image takes one lock
-- **Extras:** pip check reads no extra, so the tool fails a lock that
-  leaves out a package an extra asks for, such as `requests[socks]`'s
-  PySocks, following extras that ask for other extras
-- **What upstream installs beside its `requirements.txt`**, from its
-  `Dockerfile` at the same commit: Playwright and OpenCV. The tool moves
-  `PLAYWRIGHT_VERSION` into the Dockerfile's range when it is empty or
-  outside it, as below, and fails when pins.txt's
-  `opencv-python-headless` is outside its range. Playwright is built from
-  playwright-python's tag, so the tool also holds the lock's pyee and
-  greenlet to what playwright-python's `pyproject.toml` requires at
-  `PLAYWRIGHT_COMMIT`, moving pins.txt's pin when it must, as below. Its
-  driver is npm's `playwright-core` at the `driver_version`
-  playwright-python's `setup.py` names, which is not the Python package's
-  own version, checked by the sha512 the tool writes
-- **Playwright's tags and requirements bound Renovate too.** The image
-  builds Playwright from its tag, so no lock holds its metadata:
-  `renovate-bounds.json` also holds playwright-python's tags to the range
-  upstream's Dockerfile asks of `playwright` (`PlaywrightTags`, as a tag
-  pattern), and the lock's pyee and greenlet to what its
-  `pyproject.toml` requires at `PLAYWRIGHT_COMMIT` (`PlaywrightAsker`).
-  Renovate reads both from main's copy of the preset, so a tag outside
-  the range is never proposed. When a changedetection.io release moves
-  its range past `PLAYWRIGHT_VERSION`, that release's own pull request
-  moves Playwright: its post-upgrade run (`FollowUpstreamPlaywright`)
+- **The image's Python packages are a uv project**: `pyproject.toml` and
+  `uv.lock` at the root. `go run ./cmd/divbast-pins` writes
+  `pyproject.toml`, has uv resolve it into `uv.lock`, keeping every
+  version the `uv.lock` already there allows, and writes what follows
+  from the lock. It writes every file or none. `go run
+  ./cmd/divbast-pins -check` locks nothing and writes nothing: it diffs
+  every file against what it would write from the `uv.lock` there is,
+  then runs `uv lock --check --offline`. `just lint` runs the check
+- **`pyproject.toml`** is, in order: changedetection.io's
+  `requirements.txt` at `${CHANGEDETECTION_COMMIT}`, normalised; then
+  `python/sources.toml`'s `extra`; then what upstream's `Dockerfile`, at
+  the same commit, installs beside it: `opencv-python-headless` in the
+  range it asks, and what playwright-python's `pyproject.toml` at
+  `PLAYWRIGHT_COMMIT` requires (pyee and greenlet). Playwright itself is
+  built from its tag, outside the lock. `[tool.uv]` holds every resolve
+  to releases at least 3 days old (`exclude-newer`) and to CPython on
+  Linux (`environments`)
+- **`python/sources.toml`** holds, each key required:
+  - `requirements`: upstream's `requirements.txt`, by https URL at
+    `${CHANGEDETECTION_COMMIT}`;
+  - `extra`, `leave_out` and `drop`, empty now, each entry with its
+    reason. A `leave_out` upstream no longer names, a `drop` nothing
+    requires any more, and a `drop` the project names itself each fail
+    the command;
+  - `build`: the build backends every source build shares, the group
+    `build`, each with a lower bound, the oldest release a source
+    release asks for, and an upper bound only where one asks for it,
+    each with that source in its comment. Renovate's pep621 manager
+    skips a dependency with no version, so every entry has one;
+  - `alone`: jq and litellm, each of which asks for a backend at a
+    version no other build takes. Each gets the group `build-<name>`:
+    what its source release's `[build-system]` pins with `==`, read from
+    the release `uv.lock` holds, by its sha256, from the archive, never
+    run. Playwright gets `build-playwright` the same way, from
+    playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT`. Each
+    group conflicts with `build` in `[tool.uv]`, so uv resolves it apart.
+    When a lock moves a package alone to a release that pins other
+    backends, the command locks again, until the groups stay. Its venv
+    takes `build`, then its own group over it. A package in `alone` that
+    the image does not build from source, or whose release pins nothing
+    with `==`, fails the command;
+  - `wheels`: tiktoken, the one package the image takes PyPI's compiled
+    wheels of: its source release carries no Cargo.lock, nor does its
+    tag. The command fails when a package of `wheels` has no manylinux
+    wheel, for the image's CPython or abi3, on each architecture, that
+    needs glibc 2.41 or older, or ships none compiled at all
+- **Which file each package installs from:** its wheel, when every wheel
+  of its release is pure, on PyPI as in `uv.lock`; otherwise its source
+  release, built in the image against DHI's libraries. `uv.lock` holds
+  only the wheels the image's Python can take, so the command also asks
+  PyPI's JSON API of each pure release with a source release: frozenlist
+  ships a pure wheel beside compiled ones for older Pythons alone, and is
+  built from source, so it keeps its C code. The command writes the list
+  into the Containerfile's `PYTHON_FROM_SOURCE`; the fetch stage writes
+  it as `formats.txt` (`--only-binary :all:` and `--no-binary <list>`),
+  which every download and build reads, and `check-imports.py` holds the
+  compiled modules to it. A package with compiled wheels and no source
+  release fails the command, unless `wheels` names it
+- **Both architectures:** the command reads the app's set from `uv
+  export`, each marker judged for x86_64 and aarch64, and refuses a lock
+  that installs different packages on each, since the image takes one
+  set for both
+- **The fetch stage** copies uv in by digest and exports, offline, the
+  app's set and each group from `uv.lock`, each requirement with every
+  sha256 the lock holds. pip downloads each and checks each file: the
+  groups as wheels; then the app's set, by `formats.txt`, whose source
+  releases' metadata pip reads through the build venv's backends with
+  the network on. The Rust crates follow, by cargo, from each source
+  release's Cargo.lock. Everything after runs with no network
+- **A build venv takes pip's best wheel for the toolchain's Python**,
+  compiled where the backend ships one (maturin, ninja, mypy, librt):
+  build tools run while the image builds and never reach it
+- **pip check** runs on the app's venv in the app stage, judged by
+  `python/pip_check.py`: a missing package passes only if
+  `pyproject.toml`'s `override-dependencies` drops it, from
+  `python/sources.toml`'s `drop`; any other answer of pip's fails.
+  `python/pipcheck_test.go` runs it against a stand-in pip
+- **litellm's model cost map is fetched at every build, unpinned, by
+  decision**, so the copy the image serves is as new as the build: the
+  fetch stage downloads `LITELLM_COST_MAP_URL`, litellm's own default
+  `LITELLM_MODEL_COST_MAP_URL`, with three retries; the deps stage checks
+  the litellm source release against `uv.lock`'s sha256s and that it still
+  names that URL, puts the map in place of both copies it carries (the
+  top-level JSON its native module compiles in, and the package's backup
+  JSON), keeping the release's own top-level JSON as
+  `/src/cost-map-release.json`, and builds the wheel from that tree.
+  `check-imports.py` (`check_cost_map`) then checks, in libcheck: litellm
+  loaded its map locally, forced by the variable; the compiled-in map's
+  git blob id and the backup JSON's bytes are the fetched file's;
+  `NativeModelCostMap.bundled(...).install` takes it, which applies only
+  the 50-model floor here, since the bundled map litellm compares with is
+  the fetched one by then; and the fetched map holds at least
+  `MODEL_COST_MAP_MAX_SHRINK_RATIO` (0.5) times the release's models, both
+  counted by `NativeModelCostMap.finalize`, the shrink guard litellm
+  applies to a fetch. No lock or `-check` holds it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
+  litellm never fetches it at import; since litellm's switch wins over
+  upstream's `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
+  `LITELLM_LOCAL_MODEL_COST_MAP=False`, as the README says. The image
+  also sets `HF_XET_LOG_DEST=/dev/null`: hf-xet otherwise tries a log
+  file under the read-only `$HOME` and prints that it cannot, and
+  hf-xet 1.8.0 reads the empty value its documentation gives for the
+  console as unset. libcheck builds from the toolchain, not the final
+  stage, so it passes both variables to `check-imports.py` itself;
+  `TestImageEnv` holds the image's own ENV to the same values
+- **`test/acceptance/imports`** imports, in the image, under the
+  contract, with no network, every top-level module of every
+  distribution in `/app/venv`, by `-I` and no `-O`, as PID 1 runs the
+  app. PyYAML's `_yaml` must fail, and alone: DHI's libyaml does not
+  build PyYAML's C extension, as `check-imports.py` says. Once `_yaml`
+  imports, the test fails until the exception is taken out
+- **Playwright's tags bound Renovate.** `python/renovate-bounds.json`, a
+  preset `renovate.json` extends, holds playwright-python's tags to the
+  range upstream's Dockerfile asks of `playwright` (`PlaywrightTags`),
+  which the command writes from that Dockerfile; Renovate reads main's
+  copy, so a tag outside the range is never proposed. When a
+  changedetection.io release moves its range past `PLAYWRIGHT_VERSION`,
+  that release's own pull request moves Playwright: its post-upgrade run
+  (`FollowUpstreamPlaywright`, which only the run without `-check` does)
   sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT` to the newest
-  playwright-python tag in the new range that is at least 3 days old,
-  by the tag's date, from GitHub's API (with `GITHUB_TOKEN` when set),
-  and the same run writes the driver, its sha512, Playwright's build
-  pins and the bounds from the new commit. With no tag in range old
-  enough, it fails, naming the newest and when it was tagged, so the
-  pull request stays red until one is, and goes green once Renovate
-  runs it again
-- **A new Playwright moves the pins it needs, in its own pull request.**
-  When the tag a playwright-python pull request moves to requires a pyee
-  or greenlet that pins.txt's runtime pin is not, its post-upgrade run
-  (`FollowPlaywrightRequirements`) moves that pin to the newest final
-  release on PyPI that meets Playwright, upstream and every other
-  package of the lock that asks for it, is not yanked, and was uploaded
-  at least 3 days ago, then writes the locks and the bounds again from
-  it, in the same run. With none old enough, it fails, naming the newest,
-  as above. main's bounds, which hold those pins to the old Playwright,
-  would otherwise keep Renovate from ever proposing the move
-- **Every source release's `[build-system]` bounds build.lock.** The
-  tool reads the `pyproject.toml` of each source release the lock takes,
-  from the archive, checked by its sha256 and never run, and
-  Playwright's, from its tag, and `renovate-bounds.json` holds each
-  build.lock pin to what they ask of it (`BuildAskers`), leaving out what
-  a build alone pins for itself. The build hooks the Containerfile turns
-  on count too (`HookRequires`): charset-normalizer's `CYTHON_SPEC`, from
-  its `_build_hook/backend.py`, the string for wheels that are not abi3,
-  and chardet's custom and mypyc hatch hooks' `dependencies`. A hook file
-  missing, or written in a form the tool does not read, fails the run,
-  naming it: the tool never reads such a hook as asking for nothing.
-  When a package's pull request moves it to a release that asks for a
-  backend build.lock's pin is not, its post-upgrade run
-  (`FollowBuildRequirements`) moves that pin to the newest final release
-  that meets every build and backend that asks for it, is not yanked, and
-  was uploaded at least 3 days ago, and writes build.lock again; with none
-  old enough, it fails, as above. A new hook the Containerfile turns on
-  goes into `buildHooks`, or no bound reads it: the build's
-  `--check-build-dependencies` alone then holds it
-- **Nothing resolves dependencies.** Every package is named in the locks,
-  and the build's `pip check` fails on one that is not
+  playwright-python tag in the new range at least 3 days old, by the
+  tag's date, from GitHub's API (with `GITHUB_TOKEN` when set), and the
+  same run writes the driver, its sha512, Playwright's group and
+  requirements and the bounds from the new commit. With no tag in range
+  old enough, it fails, naming the newest and when it was tagged, so the
+  pull request stays red until one is. The driver is npm's
+  `playwright-core` at the `driver_version` playwright-python's
+  `setup.py` names, which is not the Python package's own version,
+  checked by the sha512 the command writes
+- **Renovate** moves `uv.lock` within `pyproject.toml`'s ranges by its
+  pep621 manager, `in-range-only`, and all of it by weekly lock file
+  maintenance. Each such pull request, and changedetection.io's,
+  Playwright's and the DHI Python's, runs `go run ./cmd/divbast-pins`,
+  with golang and uv installed, since a package that moves can change
+  the licences label, `PYTHON_FROM_SOURCE` and a group alone
 
 ## Where the shared parts live
 
@@ -327,8 +311,8 @@ the same machine.
   crates.io
 - `go -C .ci run ./cmd/divbast-apt-lock -C ..`: `apt.lock.json` from
   `apt.toml`, as above; `divbast-apt-lock -check` is part of `just lint`
-- `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`: the
-  locks and the Playwright driver's pin, as above
+- `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`:
+  `pyproject.toml`, `uv.lock` and what follows from them, as above
 - `go run ./cmd/modsync`: gives the test module the root module's
   version and go.sum lines of each module both require
 - `just archive`, `just scan`: the image as an OCI archive, then
@@ -379,9 +363,10 @@ the same machine.
   Node and the carrier, which the check holds to the tree
 - **`divbast-pins` writes the label**, in the same run as the locks, so
   in every Renovate pull request that moves a Python package
-  (`Licences`): from the table's own terms, each package's metadata (the
-  wheel's METADATA, which PyPI serves beside it, a source release's
-  PKG-INFO, Playwright's `pyproject.toml` license), the crates' licences
+  (`Licences`), from the packages of `uv.lock`'s app set: from the
+  table's own terms, each package's metadata (the wheel's METADATA,
+  which PyPI serves beside it, a source release's PKG-INFO, Playwright's
+  `pyproject.toml` license), the crates' licences
   and the `other` list, in the check's own normal form and order. The
   crates are those maturin compiles into each wheel, as the SBOM it
   writes lists them (`ShippedCrates`): read from the source release's
@@ -392,7 +377,7 @@ the same machine.
   moves a Python package, goes green by itself. A crate with no licence, a
   release with no Cargo.lock, or a dependency the lock does not answer
   once fails the run, naming it. The tool reads TOML with
-  `github.com/pelletier/go-toml/v2`, which the gomod rule moves. It
+  `github.com/BurntSushi/toml`, which the gomod rule moves. It
   takes out a python entry whose package now declares a
   License-Expression, which wins over the entry, and one for a package
   the lock no longer holds. What only a

@@ -6,7 +6,8 @@
 Run by the venv's own Python, with -I: what changedetection.io imports
 must load, each package built from source must have built its compiled
 modules and load them, OpenCV must hold only the modules it was built
-for and compare screenshots, Playwright must be the release the
+for and compare screenshots, litellm must serve the cost map the build
+fetched, Playwright must be the release the
 Containerfile builds and run its driver on DHI's Node, every package's
 requirements must be met, the venv must hold no pip, setuptools or wheel,
 and every source file must have its bytecode. Every failure is printed,
@@ -22,10 +23,11 @@ import re
 import subprocess
 import sys
 import sysconfig
+import tomllib
 import types
 lazy from collections.abc import Callable
 
-# The packages requirements.lock builds from source that install no
+# The packages the image builds from source that install no
 # compiled module: feedgen and jstyleson, whose source releases hold no
 # compiled code, and PyYAML, whose libyaml binding does not build against
 # DHI's libyaml, which declares yaml_set_max_nest_level without the
@@ -34,7 +36,7 @@ lazy from collections.abc import Callable
 # pure Python, so a binding that starts to build fails here, for review.
 PURE = frozenset({"feedgen", "jstyleson", "pyyaml"})
 
-# For each other package requirements.lock builds from source, the
+# For each other package the image builds from source, the
 # compiled modules it must have built and must load: those a pure-Python
 # fallback would stand in for if the build had left them out, and for the
 # rest its one compiled module. OpenCV's cv2 is a Python package that
@@ -82,10 +84,11 @@ COMPILED = {
     "zope-interface": ["zope.interface._zope_interface_coptimizations"],
 }
 
-# The one package the lock takes PyPI's compiled wheels of, rather than
-# its source release: tiktoken, whose source release carries no
-# Cargo.lock to hold its Rust crates to. Its compiled module must load,
-# from a manylinux wheel, and it must stay out of --no-binary.
+# The one package the image takes PyPI's compiled wheels of, rather than
+# its source release, as python/sources.toml's wheels says: tiktoken,
+# whose source release carries no Cargo.lock to hold its Rust crates to.
+# Its compiled module must load, from a manylinux wheel, and it must stay
+# out of --no-binary.
 WHEELS = {"tiktoken": ["tiktoken._tiktoken"]}
 
 # What changedetection.io imports beside the compiled modules above, which
@@ -119,9 +122,9 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def from_source(lock: pathlib.Path) -> set[str]:
-    """Return the packages lock's --no-binary line names."""
-    for line in lock.read_text(encoding="utf-8").splitlines():
+def from_source(formats: pathlib.Path) -> set[str]:
+    """Return the packages the formats file's --no-binary line names."""
+    for line in formats.read_text(encoding="utf-8").splitlines():
         if line.startswith("--no-binary "):
             return {canonical(n) for n in line.removeprefix("--no-binary ").split(",")}
     return set()
@@ -137,15 +140,15 @@ def is_compiled(module: object) -> bool:
     return str(getattr(module, "__file__", "") or "").endswith(".so")
 
 
-def check_compiled(lock: pathlib.Path, fail: Callable[[str], None]) -> str:
+def check_compiled(formats: pathlib.Path, fail: Callable[[str], None]) -> str:
     """Check each package built from source built its compiled modules, and that they load."""
-    built = from_source(lock)
+    built = from_source(formats)
     if not built:
-        fail(f"{lock} has no --no-binary line naming the packages built from source")
+        fail(f"{formats} has no --no-binary line naming the packages built from source")
     for name in sorted(built - PURE - COMPILED.keys()):
         fail(f"{name} is built from source, and this check names no compiled module of it: add it to COMPILED or PURE")
     for name in sorted((COMPILED.keys() | PURE) - built):
-        fail(f"{name} is in this check, and requirements.lock no longer builds it from source: remove it")
+        fail(f"{name} is in this check, and the image no longer builds it from source: remove it")
     check_pure(built & PURE, fail)
     for name in sorted(built & COMPILED.keys()):
         check_modules(name, fail)
@@ -287,8 +290,75 @@ def check_playwright(version: str, driver: str, node: str, fail: Callable[[str],
     return f"Playwright {repo.version}, its driver {driver} on DHI's Node {node}"
 
 
-def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
-    """Check each installed package's requirements are met, as pip check reads them, with no extra."""
+def model_count(native: types.ModuleType, path: pathlib.Path, fail: Callable[[str], None]) -> int:
+    """Return the models in the cost map at path, as litellm's loader counts them, failing if it refuses it."""
+    read = native.NativeModelCostMap.finalize(path.read_bytes())
+    if isinstance(read, native.NativeRejected):
+        fail(f"litellm refuses {path} as a cost map: {read.reason}")
+        return 0
+    return read.model_count
+
+
+def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
+    """Check litellm serves the cost map at path, compiled in, takes it, and it is no smaller than litellm allows.
+
+    By now the map litellm compiled in is the fetched one, so litellm's own
+    shrink guard would compare it with itself: the map is compared here
+    with release, the one litellm's source release carried, both counted
+    by litellm's loader, as litellm compares a fetched map with its own.
+    """
+    try:
+        return cost_map_summary(path, release, fail)
+    except (ImportError, AttributeError, KeyError, TypeError) as e:
+        fail(
+            f"litellm's internals check_cost_map reads have moved ({type(e).__name__}: {e}); "
+            "update check_cost_map in build/check-imports.py to the litellm release uv.lock names"
+        )
+        return "litellm's cost map was not checked"
+
+
+def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
+    """Run check_cost_map's checks, which read litellm's private modules, and return what they found."""
+    costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
+    constants = importlib.import_module("litellm.constants")
+    native = importlib.import_module("litellm.rust_bridge._native")
+    body = path.read_bytes()
+    source = costs.get_model_cost_map_source_info()
+    if source["source"] != "local" or not source["is_env_forced"]:
+        fail(f"litellm loaded its cost map from {source['source']} {source['url']}, not its own copy")
+    if source["source_revision"] != costs.git_blob_id(body):
+        fail(f"the cost map compiled into litellm is not {path}: it is git blob {source['source_revision']}")
+    if costs.GetModelCostMap.read_local_model_cost_map_bytes() != body:
+        fail(f"litellm/model_prices_and_context_window_backup.json is not {path}")
+    loader = native.NativeModelCostMap.bundled(
+        min_model_count=constants.MODEL_COST_MAP_MIN_MODEL_COUNT,
+        max_shrink_ratio=constants.MODEL_COST_MAP_MAX_SHRINK_RATIO,
+    )
+    installed = loader.install(body, None)
+    if isinstance(installed, native.NativeRejected):
+        fail(f"litellm refuses {path} as a cost map: {installed.reason}")
+        return f"litellm refuses {path}"
+    fetched, released = model_count(native, path, fail), model_count(native, release, fail)
+    if fetched < constants.MODEL_COST_MAP_MAX_SHRINK_RATIO * released:
+        fail(
+            f"{path} holds {fetched} models, fewer than {constants.MODEL_COST_MAP_MAX_SHRINK_RATIO} times "
+            f"the {released} of the map litellm's release carries, which litellm refuses from a fetch"
+        )
+    return f"litellm serves the cost map fetched at the build, compiled in: {fetched} models, the release's {released}"
+
+
+def dropped(pyproject: pathlib.Path) -> set[str]:
+    """Return the names pyproject's override-dependencies drops, as python/pip_check.py reads them."""
+    with pyproject.open("rb") as f:
+        overrides = tomllib.load(f).get("tool", {}).get("uv", {}).get("override-dependencies", [])
+    return {canonical(re.split(r"[\s;<>=!~\[]", o, maxsplit=1)[0]) for o in overrides}
+
+
+def check_requirements(site: pathlib.Path, drops: set[str], fail: Callable[[str], None]) -> str:
+    """Check each installed package's requirements are met, as pip check reads them, with no extra.
+
+    A requirement the project drops, by [tool.uv] override-dependencies, may be missing.
+    """
     requirements = importlib.import_module("packaging.requirements")
     have = {canonical(d.metadata["Name"]): d.version for d in importlib.metadata.distributions(path=[str(site)])}
     for name in sorted(have.keys() & INSTALLERS):
@@ -299,6 +369,8 @@ def check_requirements(site: pathlib.Path, fail: Callable[[str], None]) -> str:
             if req.marker is not None and not req.marker.evaluate({"extra": ""}):
                 continue
             installed = have.get(canonical(req.name))
+            if installed is None and canonical(req.name) in drops:
+                continue
             if installed is None:
                 fail(f"{dist.metadata['Name']} {dist.version} requires {req}, which is not installed")
             elif not req.specifier.contains(installed, prereleases=True):
@@ -323,7 +395,30 @@ def check_bytecode(roots: list[pathlib.Path], fail: Callable[[str], None]) -> st
 def main() -> int:
     """Run every check, and return 1 if any failed."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", type=pathlib.Path, required=True, help="requirements.lock")
+    parser.add_argument(
+        "--formats",
+        type=pathlib.Path,
+        required=True,
+        help="the pip options file the fetch stage writes, whose --no-binary line is PYTHON_FROM_SOURCE",
+    )
+    parser.add_argument(
+        "--cost-map",
+        type=pathlib.Path,
+        required=True,
+        help="litellm's model cost map the fetch stage downloaded, which the build compiled into litellm",
+    )
+    parser.add_argument(
+        "--release-cost-map",
+        type=pathlib.Path,
+        required=True,
+        help="the cost map litellm's source release carried, which the fetched one must not shrink from",
+    )
+    parser.add_argument(
+        "--pyproject",
+        type=pathlib.Path,
+        required=True,
+        help="the project's pyproject.toml, whose override-dependencies name the requirements the venv does without",
+    )
     parser.add_argument("--playwright", required=True, help="the playwright-python release the Containerfile builds")
     parser.add_argument("--driver", required=True, help="the playwright-core release its driver is")
     parser.add_argument("--node", required=True, help="the release of DHI's Node the driver runs on")
@@ -341,17 +436,26 @@ def main() -> int:
             importlib.import_module(module)
         except ImportError as e:
             fail(f"{module} does not import: {e}")
-    checks: list[Callable[[], str]] = [
-        lambda: check_compiled(args.lock, fail),
-        lambda: check_opencv(fail),
-        lambda: check_playwright(args.playwright, args.driver, args.node, fail),
-        lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), fail),
-        lambda: check_bytecode(args.bytecode, fail),
+    checks: list[tuple[str, Callable[[], str]]] = [
+        ("check_compiled", lambda: check_compiled(args.formats, fail)),
+        ("check_opencv", lambda: check_opencv(fail)),
+        ("check_cost_map", lambda: check_cost_map(args.cost_map, args.release_cost_map, fail)),
+        ("check_playwright", lambda: check_playwright(args.playwright, args.driver, args.node, fail)),
+        (
+            "check_requirements",
+            lambda: check_requirements(pathlib.Path(sysconfig.get_path("purelib")), dropped(args.pyproject), fail),
+        ),
+        ("check_bytecode", lambda: check_bytecode(args.bytecode, fail)),
     ]
-    # Each check's summary only when it found nothing wrong
-    for check in checks:
+    # Each check's summary only when it found nothing wrong. A check that
+    # raises fails, and the rest still run, so one round shows every failure.
+    for name, check in checks:
         before = len(failures)
-        summary = check()
+        try:
+            summary = check()
+        except Exception as e:  # noqa: BLE001 # whatever it is, it is this check's failure, and the others must run
+            fail(f"{name} raised {type(e).__name__}: {e}")
+            continue
         if len(failures) == before:
             say(summary)
     return 1 if failures else 0

@@ -1,399 +1,385 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-// Package pins generates the image's Python locks from what the repository
-// pins: the requirements python/requirements.in gives, the DHI Python
-// image in the Containerfile, and python/pins.txt.
+// Package pins generates the image's Python project, pyproject.toml, from
+// what python/sources.toml names, what upstream's Dockerfile and
+// playwright-python's pyproject.toml ask for, and the DHI Python the
+// Containerfile pins, has uv lock it into uv.lock, and writes what follows
+// from the lock: the Containerfile's licences label, the packages it
+// builds from source and Playwright's driver, build/licences.json, and the
+// Renovate bounds on playwright-python's tags.
 //
-// The requirements are the app's own list, in requirements.in, or its
-// upstream's, which requirements.in names by one -r line at the commit the
-// Containerfile builds, or both: the upstream's, with requirements.in's
-// own lines beside it, as one that stands for a package of upstream's the
-// image takes another way. Either way they are "upstream" here: what
-// pins.txt may add to, and never override.
+// Upstream's own requirements file is changedetection.io's
+// requirements.txt, at the commit the Containerfile builds, less the
+// packages the image leaves out, each with its reason. uv resolves the
+// whole set, so nothing here chooses a version.
 package pins
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 // The files Generate reads and writes, by their paths in the repository.
 const (
-	ContainerfilePath    = "Containerfile"
-	RequirementsPath     = "python/requirements.in"
-	PinsPath             = "python/pins.txt"
-	RequirementsLockPath = "python/requirements.lock"
-	BuildLockPath        = "python/build.lock"
-	FilesPath            = "python/files.txt"
+	ContainerfilePath = "Containerfile"
+	PyprojectPath     = "pyproject.toml"
+	LockPath          = "uv.lock"
 )
 
-// ScopedLockPath is where Generate writes the build backends of one
-// package's build alone: python/build-<package>.lock.
-func ScopedLockPath(scope string) string { return "python/build-" + scope + ".lock" }
+// FromSourceArg is the Containerfile's ARG that names, comma-separated, the
+// packages the image builds from their source releases: every package of
+// the runtime set with C or Rust code, which is any with a compiled wheel
+// or no wheel, but those sources.toml's wheels takes compiled wheels of.
+// The build fetches every other package as its wheel.
+const FromSourceArg = "PYTHON_FROM_SOURCE"
 
-// scopedLock is a lock file ScopedLockPath names, as it sits in python/.
-var scopedLock = regexp.MustCompile(`^build-([a-z0-9][a-z0-9._-]*)\.lock$`)
+// maxIncludes bounds how many requirements files one source's -r lines
+// may reach, so a loop of them ends.
+const maxIncludes = 16
 
-// PlaywrightScope is the one package a pins.txt pin may be for the build
-// of alone that the lock does not build from source: Playwright, which the
-// image builds from playwright-python's tag.
-const PlaywrightScope = playwrightName
-
-// Sources are where Generate reads upstream from.
-type Sources struct {
-	PyPI *PyPI
-	// Client fetches the file a -r line in requirements.in names.
-	Client *http.Client
-	// Delays are the waits between tries: DefaultDelays when nil.
-	Delays []time.Duration
-	// GitHub serves repositories' files by commit, as
-	// https://raw.githubusercontent.com does, and NPM is the npm
-	// registry's API.
-	GitHub, NPM string
-	// API is GitHub's REST API, which FollowUpstreamPlaywright asks for
-	// playwright-python's tags.
-	API *GitHubAPI
-	// Crates is crates.io, which ShippedCrates reads each crate's
-	// Cargo.toml from.
-	Crates *CratesIO
-}
-
-// GitHubAPI is GitHub's REST API at Base, asked with Token when it is
-// set, and the clock a tag's age is read against, Now, time.Now when nil.
-type GitHubAPI struct {
-	Base, Token string
-	Now         func() time.Time
-}
-
-// DefaultSources are the public servers.
-func DefaultSources() Sources {
-	c := &http.Client{}
-	return Sources{
-		PyPI: &PyPI{Base: "https://pypi.org", Client: c}, Client: c,
-		GitHub: "https://raw.githubusercontent.com", NPM: "https://registry.npmjs.org",
-		API:    &GitHubAPI{Base: "https://api.github.com"},
-		Crates: &CratesIO{Base: CratesBase, Client: c},
-	}
-}
-
-// Options are how Generate runs.
-type Options struct {
-	// FollowUpstream has Generate write pins.txt to follow upstream's list,
-	// as FollowUpstreamRequirements says, before it writes the locks from
-	// it: the run in an upstream release's own pull request. Without it, a
-	// pins.txt that no longer follows upstream's list fails, as Merge says,
-	// so -check only reads.
-	FollowUpstream bool
-}
-
-// fetchers bounds how many PyPI requests Generate makes at once.
+// fetchers bounds how many fetches Finish makes at once.
 const fetchers = 8
 
-// Generate reads the Containerfile, requirements.in and pins.txt in root,
-// and returns the contents those pins give the locks, by path:
-//   - requirements.lock, from the requirements, for Linux and the
-//     Containerfile's Python, merged with the pins they leave to pins.txt;
-//   - build.lock, pins.txt's build backends for the venv every source
-//     build shares;
-//   - build-<package>.lock, for each package pins.txt pins backends for
-//     the build of alone, those backends, which that build's venv takes
-//     over build.lock's. The package must be one the lock builds from
-//     source, or Playwright. A build-<package>.lock in python/ that no pin
-//     is for is an error, since nothing would hold it to the pins;
-//   - files.txt, every file of the locks by its sha256 and its URL, once;
-//   - renovate-bounds.json, a Renovate preset with a rule for each pin
-//     that upstream, a package of either lock, or a source release's
-//     [build-system] or build hook, as BuildAskers reads them, bounds, as
-//     Bounds says, so Renovate proposes no version of it the build would
-//     refuse, Playwright's requirements among them, as PlaywrightAsker
-//     gives them, and one that holds playwright-python's tags to the
-//     range upstream's Dockerfile asks of playwright, as PlaywrightTags
-//     says;
-//   - pins.txt, with opts.FollowUpstream, written to follow upstream's
-//     list, as FollowUpstreamRequirements says; and with each runtime pin
-//     that Playwright's pyproject.toml
-//     asks for at another version moved, as FollowPlaywrightRequirements
-//     says, and each build.lock pin a source release's [build-system] or
-//     build hook asks for at another version moved, as
-//     FollowBuildRequirements says, and each pin for Playwright's build
-//     alone that playwright-python's pyproject.toml asks for with == at
-//     that version, as SetScopeBackends writes it, and each pin for another
-//     package's build alone at the version that package's locked source
-//     release asks for with == in its [build-system];
-//   - the Containerfile, with PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT
-//     moved into the range upstream's Dockerfile asks for when they are
-//     outside it, as FollowUpstreamPlaywright says, and the Playwright
-//     driver's version and checksum Beside writes, after its checks of
-//     what upstream's Dockerfile installs beside its requirements;
-//   - build/licences.json, when root has one, with each python entry
-//     Licences takes out taken out, and the Containerfile's LICENSES set
-//     to the label Licences writes from it, each package's metadata and
-//     the crates each source release maturin builds compiles in, as
-//     ShippedCrates reads them, each crate's Cargo.toml from crates.io;
-//   - ty.toml, when root has one, with its python-version the
-//     Containerfile's Python, so ty checks the app's own code against
-//     the Python the image runs;
-//   - ruff.toml, when root has one, with its target-version that Python
-//     too.
-//
-// The notes are what a person should know though nothing failed: each
-// yanked release the requirements pin with ==, which the lock keeps.
-//
-// The same pins and the same upstream give the same bytes.
-func Generate(ctx context.Context, src *Sources, root *os.Root, opts Options) (out map[string][]byte, notes []string, err error) {
-	cf, err := root.ReadFile(ContainerfilePath)
+// maxLocks bounds how many times Settle has uv lock the project, each
+// time with the groups alone read from the lock before.
+const maxLocks = 4
+
+// pinnedByCommit is a full commit SHA, as a path segment of a URL.
+var pinnedByCommit = regexp.MustCompile(`/[0-9a-f]{40}/`)
+
+// Plan is what the repository and upstream say of the project before uv
+// locks it.
+type Plan struct {
+	// Containerfile is the Containerfile, with Playwright moved into
+	// upstream's range when Prepare follows it.
+	Containerfile []byte
+	Args          Args
+	Sources       Sources
+	// Dockerfile is upstream's, at CHANGEDETECTION_COMMIT.
+	Dockerfile []byte
+	Playwright PlaywrightProject
+	// Project is pyproject.toml, but for its groups alone, which follow
+	// from the lock.
+	Project Project
+	// Ty and Ruff are ty.toml and ruff.toml with the Containerfile's
+	// Python, each nil when the repository has none.
+	Ty, Ruff []byte
+	Notes    []string
+}
+
+// Prepare reads the Containerfile, sources.toml, ty.toml and ruff.toml in
+// root, fetches each requirements file sources.toml names, and those their
+// -r lines name, upstream's Dockerfile and playwright-python's
+// pyproject.toml, and returns the Plan. When follow is set, it first moves
+// PLAYWRIGHT_VERSION into the range upstream's Dockerfile asks, as
+// FollowUpstreamPlaywright does. It runs nothing and writes nothing.
+func Prepare(ctx context.Context, up *Upstream, root *os.Root, follow bool) (*Plan, error) {
+	p := &Plan{}
+	var err error
+	if p.Containerfile, err = root.ReadFile(ContainerfilePath); err != nil {
+		return nil, err
+	}
+	if p.Args, err = ReadArgs(p.Containerfile); err != nil {
+		return nil, err
+	}
+	if p.Ty, err = config(root, TyPath, p.Args.PythonVersion, TyConfig); err != nil {
+		return nil, err
+	}
+	if p.Ruff, err = config(root, RuffPath, p.Args.PythonVersion, RuffConfig); err != nil {
+		return nil, err
+	}
+	data, err := root.ReadFile(SourcesPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	args, err := ReadArgs(cf)
+	if p.Sources, err = ParseSources(data); err != nil {
+		return nil, err
+	}
+	dockerfileURL, err := Expand(p.Containerfile, up.GitHub+upstreamDockerfile)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	// A changedetection.io release can move the range of Playwright its
-	// Dockerfile asks for; its own pull request then moves Playwright
-	// into it, and everything below reads the new commit
-	cf, moved, err := FollowUpstreamPlaywright(ctx, src, cf)
-	if err != nil {
-		return nil, nil, err
+	if p.Dockerfile, err = up.get(ctx, dockerfileURL); err != nil {
+		return nil, err
 	}
-	if moved != "" {
-		notes = append(notes, moved)
+	if follow {
+		var note string
+		if p.Containerfile, note, err = FollowUpstreamPlaywright(ctx, up, p.Containerfile, p.Dockerfile); err != nil {
+			return nil, err
+		}
+		if note != "" {
+			p.Notes = append(p.Notes, note)
+		}
 	}
-	ty, err := root.ReadFile(TyPath)
+	if p.Playwright, err = ReadPlaywrightProject(ctx, up, p.Containerfile); err != nil {
+		return nil, err
+	}
+	if p.Project, err = p.project(ctx, up); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// config returns the file at path in root with its Python set by set, or
+// nil when root has none.
+func config(root *os.Root, path, python string, set func([]byte, string) ([]byte, error)) ([]byte, error) {
+	data, err := root.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		ty = nil
+		return nil, nil
 	case err != nil:
-		return nil, nil, err
-	default:
-		if ty, err = TyConfig(ty, args.PythonVersion); err != nil {
-			return nil, nil, err
+		return nil, err
+	}
+	return set(data, python)
+}
+
+// project returns pyproject.toml's project, but for its groups alone:
+// upstream's requirements less leave_out, then extra, then what upstream's
+// Dockerfile installs beside them, OpenCV in its range, and what
+// Playwright requires; build's backends; and drop.
+func (p *Plan) project(ctx context.Context, up *Upstream) (Project, error) {
+	var deps []string
+	add := func(r string) {
+		if !slices.Contains(deps, r) {
+			deps = append(deps, r)
 		}
 	}
-	ruff, err := root.ReadFile(RuffPath)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		ruff = nil
-	case err != nil:
-		return nil, nil, err
-	default:
-		if ruff, err = RuffConfig(ruff, args.PythonVersion); err != nil {
-			return nil, nil, err
+	for _, raw := range p.Sources.Requirements {
+		u, err := Expand(p.Containerfile, raw)
+		if err != nil {
+			return Project{}, fmt.Errorf("%s: requirements %s: %w", SourcesPath, raw, err)
+		}
+		reqs, err := up.requirements(ctx, u)
+		if err != nil {
+			return Project{}, err
+		}
+		for _, r := range reqs {
+			add(r)
 		}
 	}
-	pinsIn, err := root.ReadFile(PinsPath)
+	deps, err := leaveOut(deps, p.Sources.LeaveOut)
 	if err != nil {
-		return nil, nil, err
+		return Project{}, err
 	}
-	pins, err := ParsePins(bytes.NewReader(pinsIn))
+	for _, e := range p.Sources.Extra {
+		r, reqErr := NormalizeRequirement(e.Requirement)
+		if reqErr != nil {
+			return Project{}, fmt.Errorf("%s: extra: %w", SourcesPath, reqErr)
+		}
+		add(r)
+	}
+	opencv, err := UpstreamRange(p.Dockerfile, opencvName)
 	if err != nil {
-		return nil, nil, err
+		return Project{}, err
 	}
-	lists, err := requirements(ctx, src, root, cf)
-	if err != nil {
-		return nil, nil, err
-	}
-	var reqs []Requirement
-	from := map[string]string{}
-	for _, l := range lists {
-		got, parseErr := parseForArches(l.text, args.PythonVersion)
-		if parseErr != nil {
-			return nil, nil, fmt.Errorf("%s: %w", l.from, parseErr)
+	add(opencvName + opencv)
+	for _, d := range p.Playwright.Dependencies {
+		r, reqErr := NormalizeRequirement(d)
+		if reqErr != nil {
+			return Project{}, fmt.Errorf("%s: %w", p.Playwright.Where, reqErr)
 		}
-		for _, r := range got {
-			key := Normalize(r.Name)
-			if other, ok := from[key]; ok {
-				return nil, nil, fmt.Errorf("%s line %d asks for %s, which %s asks for too: name each package in one of them", l.from, r.Line, r.Name, other)
-			}
-			from[key] = l.from
-			if r.Dropped != "" {
-				notes = append(notes, fmt.Sprintf("%s line %d: %s's %s is dropped, as the lock takes the source release of each package with C code", l.from, r.Line, r.Name, r.Dropped))
-			}
-		}
-		reqs = append(reqs, got...)
+		add(r)
 	}
-	again := "Do not edit it: change the pins, then run go run ./cmd/divbast-pins again."
-	header := make([]string, 0, 5)
-	switch {
-	case len(lists) == 1 && lists[0].from == RequirementsPath:
-		header = append(header, "Generated by go run ./cmd/divbast-pins from "+RequirementsPath)
-	case len(lists) == 1:
-		header = append(header, "Generated by go run ./cmd/divbast-pins from the requirements "+RequirementsPath+" names,", lists[0].from)
-	default:
-		header = append(header, "Generated by go run ./cmd/divbast-pins from "+RequirementsPath, "and the requirements it names, "+lists[0].from+",")
-	}
-	header = append(header, "and python/pins.txt, for Linux and Python "+args.PythonVersion+".", again)
-	pypi := *src.PyPI
-	pypi.Delays = src.Delays
-	pypi.Python = args.PythonVersion
-	// An upstream release can move what its list asks for; its own pull
-	// request then writes pins.txt to follow it, and -check says so
-	if opts.FollowUpstream {
-		followedUp, upNotes, upErr := FollowUpstreamRequirements(ctx, &pypi, pinsIn, pins, reqs, DistEnvs(args.PythonFullVersion))
-		if upErr != nil {
-			return nil, nil, upErr
+	var build []string
+	for _, b := range p.Sources.Build {
+		r, reqErr := NormalizeRequirement(b)
+		if reqErr != nil {
+			return Project{}, fmt.Errorf("%s: build: %w", SourcesPath, reqErr)
 		}
-		if len(upNotes) > 0 {
-			notes = append(notes, upNotes...)
-			pinsIn = followedUp
-			if pins, err = ParsePins(bytes.NewReader(pinsIn)); err != nil {
-				return nil, nil, err
+		if !slices.Contains(build, r) {
+			build = append(build, r)
+		}
+	}
+	var drop []string
+	for _, d := range p.Sources.Drop {
+		n := Normalize(d.Name)
+		for _, r := range deps {
+			if Normalize(requirementName(r)) == n {
+				return Project{}, fmt.Errorf("%s: drop %s: the project's own dependencies name it, so it cannot be dropped: leave it out of upstream's with leave_out, or take it out of extra", SourcesPath, d.Name)
 			}
 		}
-	}
-	runtime, err := Merge(reqs, pins)
-	if err != nil {
-		if plan, planErr := planUpstream(pins, reqs); !opts.FollowUpstream && planErr == nil && !plan.empty() {
-			err = errors.Join(err, errUpstreamMoved)
-		}
-		return nil, nil, err
-	}
-	locked, err := choose(ctx, &pypi, runtime, ChooseFiles)
-	if err != nil {
-		return nil, nil, err
-	}
-	if wheelsErr := CheckCompiledWheels(locked); wheelsErr != nil {
-		return nil, nil, wheelsErr
-	}
-	// A new Playwright can ask for a pyee or greenlet the lock's is not;
-	// its own pull request then moves pins.txt's pin, and the lock is
-	// written again from it
-	pwProject, pwWhere, err := playwrightProjectFile(ctx, src, cf)
-	if err != nil {
-		return nil, nil, err
-	}
-	followed, moves, err := FollowPlaywrightRequirements(ctx, &pypi, pinsIn, pins, pwProject, pwWhere, reqs, locked, DistEnvs(args.PythonFullVersion))
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(moves) > 0 {
-		notes = append(notes, moves...)
-		pinsIn = followed
-		if pins, err = ParsePins(bytes.NewReader(pinsIn)); err != nil {
-			return nil, nil, err
-		}
-		if runtime, err = Merge(reqs, pins); err != nil {
-			return nil, nil, err
-		}
-		if locked, err = choose(ctx, &pypi, runtime, ChooseFiles); err != nil {
-			return nil, nil, err
-		}
-		if wheelsErr := CheckCompiledWheels(locked); wheelsErr != nil {
-			return nil, nil, wheelsErr
+		if !slices.Contains(drop, n) {
+			drop = append(drop, n)
 		}
 	}
-	// Each build alone takes the backends its own pyproject.toml pins with
-	// ==: Playwright's from its tag, each other package's from its locked
-	// source release. pins.txt's pins for those builds are set to them, and
-	// read again; the runtime pins are left as they are.
-	sdists, err := readSdists(ctx, &pypi, locked)
-	if err != nil {
-		return nil, nil, err
-	}
-	projects, err := scopeProjects(ctx, src, sdists, cf, pins, locked)
-	if err != nil {
-		return nil, nil, err
-	}
-	pinsTxt := pinsIn
-	for scope, p := range projects {
-		pinsTxt = SetScopeBackends(pinsTxt, scope, p.text)
-	}
-	if pins, err = ParsePins(bytes.NewReader(pinsTxt)); err != nil {
-		return nil, nil, err
-	}
-	var meetErrs []error
-	for scope, p := range projects {
-		if scope != PlaywrightScope {
-			meetErrs = append(meetErrs, backendsMeet(p.text, p.where, pins, scope, DistEnvs(args.PythonFullVersion)))
+	return Project{Python: p.Args.PythonVersion, Dependencies: deps, Build: build, Drop: drop}, nil
+}
+
+// Pyproject returns pyproject.toml with the groups alone given.
+func (p *Plan) Pyproject(alone []Group) ([]byte, error) {
+	pr := p.Project
+	pr.Alone = alone
+	return Pyproject(&pr)
+}
+
+// undropped returns pyproject.toml with the groups alone given and
+// without drop's overrides, which CheckDrops resolves.
+func (p *Plan) undropped(alone []Group) ([]byte, error) {
+	pr := p.Project
+	pr.Alone, pr.Drop = alone, nil
+	return Pyproject(&pr)
+}
+
+// AloneGroups returns the groups of each build alone: for each of
+// sources.toml's alone, the backends its source release's pyproject.toml,
+// at the version lock holds, pins with == in its [build-system], read
+// from the archive, checked by its sha256 and never run; and Playwright's,
+// from playwright-python's pyproject.toml at PLAYWRIGHT_COMMIT. A package
+// lock does not hold yet, as before the first lock, takes no backend: the
+// next lock reads it. A build alone that pins nothing with == is an
+// error: it needs no venv of its own.
+func (p *Plan) AloneGroups(ctx context.Context, up *Upstream, lock []byte) ([]Group, error) {
+	var locked map[string]Locked
+	if lock != nil {
+		var err error
+		if locked, err = ReadLock(lock); err != nil {
+			return nil, err
 		}
 	}
-	meetErrs = append(meetErrs, CheckBuildNotes(pins, locked))
-	if meetErr := errors.Join(meetErrs...); meetErr != nil {
-		return nil, nil, meetErr
-	}
-	chooseBuild := func(ctx context.Context, c *PyPI, p Pinned) (Locked, error) {
-		return ChooseBuildFiles(ctx, c, p, args.PythonVersion)
-	}
-	backends, err := choose(ctx, &pypi, Build(pins), chooseBuild)
-	if err != nil {
-		return nil, nil, err
-	}
-	envs := DistEnvs(args.PythonFullVersion)
-	playwrightVersion, err := arg(cf, "PLAYWRIGHT_VERSION")
-	if err != nil {
-		return nil, nil, err
-	}
-	// A new release of a package built from source can ask for a build
-	// backend build.lock's is not; its own pull request then moves
-	// pins.txt's pin, and build.lock is written again from it
-	builds, err := BuildAskers(locked, sdists, pins, projects[PlaywrightScope].text, playwrightVersion)
-	if err != nil {
-		return nil, nil, err
-	}
-	followedBuild, buildMoves, err := FollowBuildRequirements(ctx, &pypi, pinsTxt, pins, builds, backends, envs)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(buildMoves) > 0 {
-		notes = append(notes, buildMoves...)
-		pinsTxt = followedBuild
-		if pins, err = ParsePins(bytes.NewReader(pinsTxt)); err != nil {
-			return nil, nil, err
+	groups := make([]Group, len(p.Sources.Alone), len(p.Sources.Alone)+1)
+	errs := make([]error, len(p.Sources.Alone))
+	each(len(p.Sources.Alone), func(i int) {
+		a := p.Sources.Alone[i]
+		name := Normalize(a.Name)
+		groups[i] = Group{Name: "build-" + name, Reason: fmt.Sprintf("%s builds alone, with what its source release's [build-system] pins with ==: %s", name, a.Reason)}
+		var found []Locked
+		for _, l := range locked {
+			if l.Name == name {
+				found = append(found, l)
+			}
 		}
-		if backends, err = choose(ctx, &pypi, Build(pins), chooseBuild); err != nil {
-			return nil, nil, err
+		switch {
+		case len(found) == 0:
+			return
+		case len(found) > 1 || found[0].Sdist == nil:
+			errs[i] = fmt.Errorf("%s: alone %s: %s must hold one source release of it, and holds %d releases", SourcesPath, a.Name, LockPath, len(found))
+			return
+		}
+		s, err := ReadSdist(ctx, up, *found[0].Sdist)
+		if err != nil {
+			errs[i] = err
+			return
+		}
+		groups[i].Requires, errs[i] = exactRequires(s.Project, found[0].Sdist.URL)
+	})
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	requires, err := exactRequires(p.Playwright.Text, p.Playwright.Where)
+	if err != nil {
+		return nil, err
+	}
+	return append(groups, Group{
+		Name:     PlaywrightGroup,
+		Reason:   "Playwright builds alone, from its tag, with what playwright-python's [build-system] pins with ==",
+		Requires: requires,
+	}), nil
+}
+
+// exactRequires returns the entries of project's [build-system] requires
+// that pin a version with ==, normalised; where names project.
+func exactRequires(project []byte, where string) ([]string, error) {
+	var pr struct {
+		BuildSystem struct {
+			Requires []string `toml:"requires"`
+		} `toml:"build-system"`
+	}
+	if _, err := toml.Decode(string(project), &pr); err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	var out []string
+	for _, r := range pr.BuildSystem.Requires {
+		n, err := NormalizeRequirement(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: [build-system] requires: %w", where, err)
+		}
+		if m := requirementLine.FindStringSubmatch(n); strings.HasPrefix(m[3], "==") && !strings.Contains(m[3], ",") {
+			out = append(out, n)
 		}
 	}
-	scoped := map[string][]Locked{}
-	for scope, pinned := range Scoped(pins) {
-		if scoped[scope], err = choose(ctx, &pypi, pinned, chooseBuild); err != nil {
-			return nil, nil, err
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s: its [build-system] pins no backend with ==, so its build needs no venv of its own: take it out of %s's alone", where, SourcesPath)
+	}
+	return out, nil
+}
+
+// Settle has uv lock the project, starting from lock, the uv.lock there is
+// now, nil for none, and keeping every version it allows, then reads the
+// groups alone from the new lock and locks again until they stay. It
+// returns pyproject.toml, uv.lock and the groups. In check, it locks
+// nothing: it returns pyproject.toml with the groups lock gives, and lock.
+func (p *Plan) Settle(ctx context.Context, up *Upstream, lock []byte, check bool) (pyproject, out []byte, alone []Group, err error) {
+	if alone, err = p.AloneGroups(ctx, up, lock); err != nil {
+		return nil, nil, nil, err
+	}
+	if pyproject, err = p.Pyproject(alone); err != nil || check {
+		return pyproject, lock, alone, err
+	}
+	for range maxLocks {
+		if lock, err = Lock(ctx, up, pyproject, lock); err != nil {
+			return nil, nil, nil, err
+		}
+		next, groupErr := p.AloneGroups(ctx, up, lock)
+		if groupErr != nil {
+			return nil, nil, nil, groupErr
+		}
+		if slices.EqualFunc(next, alone, func(a, b Group) bool { return slices.Equal(a.Requires, b.Requires) }) {
+			return pyproject, lock, alone, nil
+		}
+		alone = next
+		if pyproject, err = p.Pyproject(alone); err != nil {
+			return nil, nil, nil, err
 		}
 	}
-	if strayErr := strays(root, scoped); strayErr != nil {
-		return nil, nil, strayErr
-	}
-	// A lock for a build alone that no build stage installs would hold
-	// pins nothing builds with
-	for scope := range scoped {
-		if !bytes.Contains(cf, []byte(ScopedLockPath(scope))) {
-			return nil, nil, fmt.Errorf("pins.txt pins backends for %s's build alone, and the Containerfile names no %s: "+
-				"install it in the venv %s builds in, or drop the pins", scope, ScopedLockPath(scope), scope)
-		}
-	}
-	extras, err := Extras(reqs, locked, envs)
+	return nil, nil, nil, fmt.Errorf("the groups alone did not settle after %d locks: each lock moved a package whose build alone then asked for other backends", maxLocks)
+}
+
+// Finish returns every file that follows from pyproject and lock, the
+// uv.lock it resolves to, with the groups alone given, by its path: pyproject.toml and uv.lock
+// themselves, the Containerfile, build/licences.json,
+// python/renovate-bounds.json, ty.toml and ruff.toml; and notes for the
+// person running it. It fetches each source release the image builds,
+// checked by its sha256 and never run, for its metadata and crates, and
+// the metadata of each wheel it takes.
+func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyproject, lock []byte, alone []Group) (files map[string][]byte, notes []string, err error) {
+	runtime, err := p.runtime(ctx, up, pyproject, lock)
 	if err != nil {
 		return nil, nil, err
 	}
-	if extrasErr := CheckExtras(extras, locked, envs); extrasErr != nil {
-		return nil, nil, extrasErr
-	}
-	playwright, err := PlaywrightAsker(projects[PlaywrightScope].text, projects[PlaywrightScope].where, playwrightVersion)
+	compiled, err := Compiled(ctx, up, runtime)
 	if err != nil {
 		return nil, nil, err
 	}
-	bounds, groups, err := Bounds(pins, reqs, append(slices.Clone(locked), playwright), backends, scoped, builds, envs)
+	fromSource, err := p.formats(runtime, compiled)
 	if err != nil {
 		return nil, nil, err
 	}
-	cfOut, err := Beside(ctx, src, cf, pins, locked, envs)
+	cf, err := Beside(ctx, up, p.Containerfile, p.Dockerfile)
 	if err != nil {
 		return nil, nil, err
 	}
-	// The licences label follows the packages' metadata, in the same pull
-	// request that moves them
+	names := make([]string, 0, len(fromSource))
+	for _, l := range fromSource {
+		names = append(names, l.Name)
+	}
+	if cf, err = SetArg(cf, FromSourceArg, strings.Join(names, ",")); err != nil {
+		return nil, nil, err
+	}
+	notes = slices.Clone(p.Notes)
 	table, err := root.ReadFile(LicencesPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -401,378 +387,416 @@ func Generate(ctx context.Context, src *Sources, root *os.Root, opts Options) (o
 	case err != nil:
 		return nil, nil, err
 	default:
-		metas, metaErr := packageMetadata(ctx, &pypi, locked, sdists)
-		if metaErr != nil {
-			return nil, nil, metaErr
-		}
-		metas = append(metas, ProjectMetadata(playwrightName, projects[PlaywrightScope].text))
-		var crates []Crate
-		for _, l := range locked {
-			if !l.FromSource {
-				continue
-			}
-			shipped, crateErr := ShippedCrates(ctx, src.Crates, l.Name, sdists[Normalize(l.Name)])
-			if crateErr != nil {
-				return nil, nil, crateErr
-			}
-			crates = append(crates, shipped...)
-		}
 		var label string
 		var licenceNotes []string
-		if table, label, licenceNotes, err = Licences(table, metas, crates); err != nil {
+		if table, label, licenceNotes, err = p.licences(ctx, up, table, runtime, fromSource); err != nil {
 			return nil, nil, err
 		}
 		notes = append(notes, licenceNotes...)
-		if cfOut, err = SetArg(cfOut, LicencesArg, `"`+label+`"`); err != nil {
+		if cf, err = SetArg(cf, LicencesArg, `"`+label+`"`); err != nil {
 			return nil, nil, err
 		}
 	}
-	tags, err := PlaywrightTags(ctx, src, cf)
+	tags, err := PlaywrightTags(p.Dockerfile)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	var req, build, list, limits bytes.Buffer
-	everything := slices.Concat(locked, backends)
-	out = map[string][]byte{}
-	for scope, l := range scoped {
-		var b bytes.Buffer
-		err = WriteLock(&b, Lock{Header: []string{
-			"Generated by go run ./cmd/divbast-pins from python/pins.txt: the build backends",
-			scope + "'s build alone takes, installed over build.lock's into a venv of its own,",
-			"which never ships.",
-			again,
-		}, Packages: l})
-		if err != nil {
-			return nil, nil, err
-		}
-		out[ScopedLockPath(scope)] = b.Bytes()
-		everything = append(everything, l...)
+	var bounds bytes.Buffer
+	if boundsErr := WriteBounds(&bounds, []TagBound{tags}, p.twice(alone)); boundsErr != nil {
+		return nil, nil, boundsErr
 	}
-	err = errors.Join(
-		WriteLock(&req, Lock{Header: header, Packages: locked}),
-		WriteLock(&build, Lock{Header: []string{
-			"Generated by go run ./cmd/divbast-pins from python/pins.txt: the build backends",
-			"the source builds need, which never ship in the image.",
-			again,
-		}, Packages: backends}),
-		WriteFiles(&list, []string{
-			"Generated by go run ./cmd/divbast-pins: every file requirements.lock and the build locks",
-			"let pip install, by its sha256 and the URL PyPI serves it at. The build fetches each",
-			"and checks it before pip reads anything, so no package's code runs with the network on.",
-			again,
-		}, everything),
-		WriteBounds(&limits, bounds, groups, []TagBound{tags}),
-	)
-	if err != nil {
-		return nil, nil, err
+	files = map[string][]byte{
+		PyprojectPath:     pyproject,
+		LockPath:          lock,
+		ContainerfilePath: cf,
+		BoundsPath:        bounds.Bytes(),
 	}
-	for _, l := range locked {
-		if l.Yanked {
-			reason := "with no reason given"
-			if l.YankedReason != "" {
-				reason = "for " + l.YankedReason
-			}
-			notes = append(notes, fmt.Sprintf("%s %s, which the requirements pin with ==, is yanked on PyPI, %s: "+
-				"kept, as pip installs a yanked release pinned with ==", l.Name, l.Version, reason))
+	for path, data := range map[string][]byte{LicencesPath: table, TyPath: p.Ty, RuffPath: p.Ruff} {
+		if data != nil {
+			files[path] = data
 		}
 	}
-	out[RequirementsLockPath] = req.Bytes()
-	out[BuildLockPath] = build.Bytes()
-	out[FilesPath] = list.Bytes()
-	out[BoundsPath] = limits.Bytes()
-	out[ContainerfilePath] = cfOut
-	if table != nil {
-		out[LicencesPath] = table
-	}
-	out[PinsPath] = pinsTxt
-	if ty != nil {
-		out[TyPath] = ty
-	}
-	if ruff != nil {
-		out[RuffPath] = ruff
-	}
-	return out, notes, nil
+	return files, notes, nil
 }
 
-// parseForArches reads a requirements file for each platform
-// RequirementsEnvs gives, and returns what it asks for, which must be the
-// same on each: the image takes one lock for every architecture.
-func parseForArches(text []byte, python string) ([]Requirement, error) {
-	envs := RequirementsEnvs(python)
-	var first []Requirement
-	for i, env := range envs {
-		got, err := ParseRequirements(bytes.NewReader(text), env)
+// twice returns, by their normalised names, the build backends the group
+// build names that a group of alone pins at another version, which
+// uv.lock then holds at two.
+func (p *Plan) twice(alone []Group) []string {
+	var out []string
+	for _, b := range p.Project.Build {
+		name := Normalize(requirementName(b))
+		for _, g := range alone {
+			if slices.ContainsFunc(g.Requires, func(r string) bool { return Normalize(requirementName(r)) == name }) && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+// runtime returns the releases of lock the app's venv installs, the
+// project's dependencies with no group, by name: what uv export gives,
+// each line's marker judged for the image's Python on each architecture,
+// which must give the same set, since the image takes one lock for both.
+func (p *Plan) runtime(ctx context.Context, up *Upstream, pyproject, lock []byte) ([]Locked, error) {
+	if lock == nil {
+		return nil, fmt.Errorf("there is no %s: run go run ./cmd/divbast-pins, and commit what it writes", LockPath)
+	}
+	locked, err := ReadLock(lock)
+	if err != nil {
+		return nil, err
+	}
+	exported, err := Export(ctx, up, pyproject, lock, "--no-dev")
+	if err != nil {
+		return nil, err
+	}
+	envs := DistEnvs(p.Args.PythonFullVersion)
+	sets := make([][]string, len(envs))
+	for line := range strings.Lines(string(exported)) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		req, marker, _ := strings.Cut(line, ";")
+		name, version, ok := strings.Cut(strings.TrimSpace(req), "==")
+		if !ok {
+			return nil, fmt.Errorf("uv export wrote %q, which pins no version", line)
+		}
+		for i, env := range envs {
+			in := true
+			if m := strings.TrimSpace(marker); m != "" {
+				if in, err = EvalMarker(m, env); err != nil {
+					return nil, fmt.Errorf("uv export: %s: %w", name, err)
+				}
+			}
+			if in {
+				sets[i] = append(sets[i], lockKey(name, version))
+			}
+		}
+	}
+	for i := range sets {
+		slices.Sort(sets[i])
+		if !slices.Equal(sets[i], sets[0]) {
+			return nil, fmt.Errorf("the app's packages differ between %s and %s: %s on one, %s on the other; the image takes one lock for both",
+				envs[0].Dist.PlatformMachine, envs[i].Dist.PlatformMachine, strings.Join(sets[0], " "), strings.Join(sets[i], " "))
+		}
+	}
+	out := make([]Locked, 0, len(sets[0]))
+	for _, k := range sets[0] {
+		l, ok := locked[k]
+		if !ok {
+			return nil, fmt.Errorf("uv export names %s, which %s does not hold from PyPI", k, LockPath)
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b Locked) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// formats returns the packages of runtime the image builds from their
+// source releases, in name order: each compiled names, but those
+// sources.toml's wheels names. A package of wheels must be in
+// runtime, have compiled wheels, and one for each architecture; a package
+// built from source must have a source release; and a package of alone
+// must be built from source. Each mistake is an error.
+func (p *Plan) formats(runtime []Locked, compiled map[string]bool) ([]Locked, error) {
+	byName := map[string]Locked{}
+	for _, l := range runtime {
+		byName[l.Name] = l
+	}
+	var errs []error
+	wheels := map[string]bool{}
+	python := strings.ReplaceAll(p.Args.PythonVersion, ".", "")
+	for _, w := range p.Sources.Wheels {
+		n := Normalize(w.Name)
+		wheels[n] = true
+		l, ok := byName[n]
+		switch {
+		case !ok:
+			errs = append(errs, fmt.Errorf("%s: wheels %s: the app's packages no longer hold it: take it out", SourcesPath, w.Name))
+			continue
+		case !compiled[l.Name]:
+			errs = append(errs, fmt.Errorf("%s: wheels %s: %s %s ships no compiled wheel, so the build takes its pure wheel anyway: take it out", SourcesPath, w.Name, l.Name, l.Version))
+			continue
+		}
+		for _, arch := range arches {
+			if _, found := l.CompiledWheelFor(python, arch); !found {
+				errs = append(errs, fmt.Errorf("%s: wheels %s: %s %s has no manylinux wheel for CPython %s on %s that needs glibc 2.%d or older",
+					SourcesPath, w.Name, l.Name, l.Version, p.Args.PythonVersion, arch, maxGlibc))
+			}
+		}
+	}
+	var out []Locked
+	for _, l := range runtime {
+		if !compiled[l.Name] || wheels[l.Name] {
+			continue
+		}
+		if l.Sdist == nil {
+			errs = append(errs, fmt.Errorf("%s %s has compiled wheels and no source release to build: name it in %s's wheels, with the reason, to take its wheels", l.Name, l.Version, SourcesPath))
+			continue
+		}
+		out = append(out, l)
+	}
+	for _, a := range p.Sources.Alone {
+		if !slices.ContainsFunc(out, func(l Locked) bool { return l.Name == Normalize(a.Name) }) {
+			errs = append(errs, fmt.Errorf("%s: alone %s: the image does not build it from source, so it needs no build of its own: take it out", SourcesPath, a.Name))
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// Compiled returns, by name, which packages of runtime have C or Rust
+// code: those with a compiled wheel or no wheel in uv.lock, and those
+// whose release on PyPI ships a compiled wheel for any Python or
+// platform. uv.lock holds only the wheels the image's Python can take, so
+// a release with compiled wheels for older Pythons alone, and a pure one
+// beside them, as frozenlist 1.8.0, reads as pure there; its source
+// release still builds its C code.
+func Compiled(ctx context.Context, up *Upstream, runtime []Locked) (map[string]bool, error) {
+	compiled := make([]bool, len(runtime))
+	errs := make([]error, len(runtime))
+	each(len(runtime), func(i int) {
+		l := runtime[i]
+		if !l.Pure() {
+			compiled[i] = true
+			return
+		}
+		if l.Sdist == nil {
+			return
+		}
+		u := up.PyPI + "/" + url.PathEscape(l.Name) + "/" + url.PathEscape(l.Version) + "/json"
+		body, err := up.get(ctx, u)
+		if err != nil {
+			errs[i] = err
+			return
+		}
+		var rel struct {
+			URLs []struct {
+				Filename string `json:"filename"`
+			} `json:"urls"`
+		}
+		if err = json.Unmarshal(body, &rel); err != nil {
+			errs[i] = fmt.Errorf("%s: PyPI's answer is no release: %w", u, err)
+			return
+		}
+		for _, f := range rel.URLs {
+			if _, _, platform := wheelTags(f.Filename); strings.HasSuffix(f.Filename, ".whl") && platform != "any" {
+				compiled[i] = true
+			}
+		}
+	})
+	out := map[string]bool{}
+	for i, l := range runtime {
+		out[l.Name] = compiled[i]
+	}
+	return out, errors.Join(errs...)
+}
+
+// licences returns build/licences.json, the label and notes, as Licences
+// writes them, from the metadata of each package of runtime and
+// Playwright's, and the crates each of fromSource compiles in.
+func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime, fromSource []Locked) (out []byte, label string, notes []string, err error) {
+	sdists := make([]Sdist, len(fromSource))
+	errs := make([]error, len(fromSource))
+	each(len(fromSource), func(i int) { sdists[i], errs[i] = ReadSdist(ctx, up, *fromSource[i].Sdist) })
+	if sdistErr := errors.Join(errs...); sdistErr != nil {
+		return nil, "", nil, sdistErr
+	}
+	bySdist := map[string]Sdist{}
+	for i, l := range fromSource {
+		bySdist[l.Name] = sdists[i]
+	}
+	metas := make([]Metadata, len(runtime), len(runtime)+1)
+	errs = make([]error, len(runtime))
+	each(len(runtime), func(i int) {
+		l := runtime[i]
+		var text []byte
+		var where string
+		if s, ok := bySdist[l.Name]; ok {
+			text, where = s.Metadata, s.Where
+		} else {
+			// A wheel's core metadata, which PyPI serves beside it, as
+			// PEP 658 says
+			where = l.Wheels[0].URL + ".metadata"
+			if text, errs[i] = up.get(ctx, where); errs[i] != nil {
+				return
+			}
+		}
+		if metas[i], errs[i] = ParseMetadata(text); errs[i] != nil {
+			errs[i] = fmt.Errorf("%s: %w", where, errs[i])
+		}
+	})
+	if metaErr := errors.Join(errs...); metaErr != nil {
+		return nil, "", nil, metaErr
+	}
+	metas = append(metas, ProjectMetadata(playwrightName, p.Playwright.Text))
+	var crates []Crate
+	for i, l := range fromSource {
+		shipped, crateErr := ShippedCrates(ctx, up, l.Name, sdists[i])
+		if crateErr != nil {
+			return nil, "", nil, crateErr
+		}
+		crates = append(crates, shipped...)
+	}
+	return Licences(table, metas, crates)
+}
+
+// each runs f for 0 to n-1, fetchers at once.
+func each(n int, f func(i int)) {
+	slots := make(chan struct{}, fetchers)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			f(i)
+		})
+	}
+	wg.Wait()
+}
+
+// leaveOut returns deps without each requirement for a package out names.
+// A name that no requirement in deps has is an error, so one upstream has
+// dropped is not kept for nothing.
+func leaveOut(deps []string, out []Named) ([]string, error) {
+	var errs []error
+	for _, l := range out {
+		name := Normalize(l.Name)
+		n := len(deps)
+		deps = slices.DeleteFunc(deps, func(r string) bool { return Normalize(requirementName(r)) == name })
+		if len(deps) == n {
+			errs = append(errs, fmt.Errorf("%s leaves out %s, which upstream's requirements do not name: remove it", SourcesPath, l.Name))
+		}
+	}
+	return deps, errors.Join(errs...)
+}
+
+// requirementName is the package a normalised requirement names.
+func requirementName(r string) string {
+	return requirementLine.FindStringSubmatch(r)[1]
+}
+
+// requirements fetches the requirements file at u, which must be https at
+// a full commit, and each one its -r lines name, relative to it, and
+// returns their requirements, in order.
+func (up *Upstream) requirements(ctx context.Context, u string) ([]string, error) {
+	var out, seen []string
+	queue := []string{u}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if slices.Contains(seen, cur) {
+			continue
+		}
+		if seen = append(seen, cur); len(seen) > maxIncludes {
+			return nil, fmt.Errorf("%s: its -r lines reach more than %d files", u, maxIncludes)
+		}
+		switch {
+		case !strings.HasPrefix(cur, "https://"):
+			return nil, fmt.Errorf("%s names %s, which is not https", SourcesPath, cur)
+		case !pinnedByCommit.MatchString(cur):
+			return nil, fmt.Errorf("%s names %s, at no full commit: name one by the Containerfile's ARG, as ${CHANGEDETECTION_COMMIT}", SourcesPath, cur)
+		}
+		text, err := up.get(ctx, cur)
 		if err != nil {
 			return nil, err
 		}
-		if i == 0 {
-			first = got
-			continue
+		reqs, includes, err := ParseRequirements(text)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", cur, err)
 		}
-		if !slices.Equal(got, first) {
-			return nil, fmt.Errorf("it asks for %s on %s, and %s on %s: the image takes one lock for every architecture, "+
-				"so a requirement must be the same on each", describe(first, got), envs[0].PlatformMachine, describe(got, first), env.PlatformMachine)
+		out = append(out, reqs...)
+		base, err := url.Parse(cur)
+		if err != nil {
+			return nil, err
 		}
-	}
-	return first, nil
-}
-
-// describe names the requirements of a that b has not, by line, or says
-// there are none.
-func describe(a, b []Requirement) string {
-	var out []string
-	for _, r := range a {
-		if !slices.Contains(b, r) {
-			out = append(out, fmt.Sprintf("%s (line %d)", r, r.Line))
+		for _, inc := range includes {
+			ref, err := url.Parse(inc)
+			if err != nil {
+				return nil, fmt.Errorf("%s: -r %s: %w", cur, inc, err)
+			}
+			queue = append(queue, base.ResolveReference(ref).String())
 		}
-	}
-	if len(out) == 0 {
-		return "nothing more"
-	}
-	return strings.Join(out, ", ")
-}
-
-// include is a -r line, which names another requirements file.
-var include = regexp.MustCompile(`^(?:-r|--requirement)(?:\s+|=)(\S+)$`)
-
-// pinnedByCommit is a full commit SHA, as a path segment of a URL.
-var pinnedByCommit = regexp.MustCompile(`/[0-9a-f]{40}/`)
-
-// list is one requirements file's text, and where it is from, for the
-// lock's header and errors.
-type list struct {
-	text []byte
-	from string
-}
-
-// requirements returns the requirements requirements.in gives: the file
-// one -r line in it names, an https URL whose ${NAME}s are the Containerfile
-// cf's ARGs and which names a full commit, so the same Containerfile always
-// locks the same requirements; and requirements.in's own lines, when it has
-// any. The -r line's file comes first. A requirements.in with two -r lines
-// is an error.
-func requirements(ctx context.Context, src *Sources, root *os.Root, cf []byte) ([]list, error) {
-	in, err := root.ReadFile(RequirementsPath)
-	if err != nil {
-		return nil, err
-	}
-	var (
-		urls []string
-		own  bytes.Buffer
-	)
-	listed := false
-	sc := bufio.NewScanner(bytes.NewReader(in))
-	for sc.Scan() {
-		line, _, _ := strings.Cut(sc.Text(), "#")
-		line = strings.TrimSpace(line)
-		// The -r line leaves a blank one, so an error names the line of
-		// requirements.in it is on
-		if m := include.FindStringSubmatch(line); m != nil {
-			urls = append(urls, m[1])
-			own.WriteString("\n")
-			continue
-		}
-		listed = listed || line != ""
-		own.WriteString(sc.Text() + "\n")
-	}
-	if scanErr := sc.Err(); scanErr != nil {
-		return nil, scanErr
-	}
-	switch {
-	case len(urls) == 0:
-		return []list{{in, RequirementsPath}}, nil
-	case len(urls) > 1:
-		return nil, fmt.Errorf("%s holds requirements and at most one -r line naming an upstream's, not more", RequirementsPath)
-	}
-	url, err := Expand(cf, urls[0])
-	if err != nil {
-		return nil, fmt.Errorf("%s's -r line: %w", RequirementsPath, err)
-	}
-	switch {
-	case !strings.HasPrefix(url, "https://"):
-		return nil, fmt.Errorf("%s's -r line names %s, which is not https", RequirementsPath, url)
-	case !pinnedByCommit.MatchString(url):
-		return nil, fmt.Errorf("%s's -r line names %s, at no full commit: name one by the Containerfile's ARG, as ${APP_COMMIT}", RequirementsPath, url)
-	}
-	text, err := get(ctx, src.Client, url, src.Delays)
-	if err != nil {
-		return nil, err
-	}
-	out := []list{{text, url}}
-	if listed {
-		out = append(out, list{own.Bytes(), RequirementsPath})
 	}
 	return out, nil
 }
 
-// strays refuses a build-<package>.lock in python/ that is for no package
-// of scoped, naming each: nothing would regenerate it, or hold it to the
-// pins, while the build still installed it.
-func strays(root *os.Root, scoped map[string][]Locked) error {
-	entries, err := fs.ReadDir(root.FS(), "python")
+// inProject writes pyproject and lock, nil for none, into a directory of
+// its own, runs f there, and removes it, so uv writes nothing in the
+// repository.
+func inProject(pyproject, lock []byte, f func(dir string) error) error {
+	dir, err := os.MkdirTemp("", "divbast-pins-")
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, e := range entries {
-		m := scopedLock.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
-		}
-		if _, ok := scoped[m[1]]; !ok {
-			errs = append(errs, fmt.Errorf("python/%s is for %s's build alone, and pins.txt pins nothing for it: "+
-				"delete it, and its .license, or pin its backends under # %s%s alone", e.Name(), m[1], KindBuild, m[1]))
+	defer func() { _ = os.RemoveAll(dir) }() // a temporary copy, nothing to lose
+	if writeErr := os.WriteFile(filepath.Join(dir, PyprojectPath), pyproject, 0o600); writeErr != nil {
+		return writeErr
+	}
+	if lock != nil {
+		if writeErr := os.WriteFile(filepath.Join(dir, LockPath), lock, 0o600); writeErr != nil {
+			return writeErr
 		}
 	}
-	return errors.Join(errs...)
+	return f(dir)
 }
 
-// project is a pyproject.toml's text, and where it is from.
-type project struct {
-	text  []byte
-	where string
-}
-
-// readSdists fetches the source release of each package of locked the
-// lock builds from source, a few at once, checks each against its sha256,
-// and returns what ReadSdist reads of each, by the package's normalised
-// name.
-func readSdists(ctx context.Context, c *PyPI, locked []Locked) (map[string]Sdist, error) {
-	var from []Locked
-	for _, l := range locked {
-		if l.FromSource {
-			from = append(from, l)
+// Lock resolves pyproject, the contents of pyproject.toml, with uv,
+// starting from lock, the uv.lock there is now, nil for none, so that
+// every version it allows stays. It returns the uv.lock uv writes, and
+// writes nothing in the repository, so a set uv cannot resolve leaves
+// every file as it was.
+func Lock(ctx context.Context, up *Upstream, pyproject, lock []byte) ([]byte, error) {
+	var out []byte
+	err := inProject(pyproject, lock, func(dir string) error {
+		if err := up.UV.Lock(ctx, dir); err != nil {
+			return err
 		}
-	}
-	got := make([]Sdist, len(from))
-	errs := make([]error, len(from))
-	slots := make(chan struct{}, fetchers)
-	var wg sync.WaitGroup
-	for i, l := range from {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			got[i], errs[i] = ReadSdist(ctx, c, l.Files[0], HookFiles(l.Name)...)
-		})
-	}
-	wg.Wait()
-	out := map[string]Sdist{}
-	for i, l := range from {
-		out[Normalize(l.Name)] = got[i]
-	}
-	return out, errors.Join(errs...)
+		var err error
+		out, err = os.ReadFile(filepath.Join(dir, LockPath)) //nolint:gosec // G304: the file uv just wrote in this function's own directory
+		return err
+	})
+	return out, err
 }
 
-// packageMetadata returns the core metadata of each package of locked:
-// the PKG-INFO of its source release, of sdists, for one built from
-// source, and else the METADATA of its first wheel, which PyPI serves
-// beside it, as PEP 658 says.
-func packageMetadata(ctx context.Context, c *PyPI, locked []Locked, sdists map[string]Sdist) ([]Metadata, error) {
-	out := make([]Metadata, len(locked))
-	errs := make([]error, len(locked))
-	slots := make(chan struct{}, fetchers)
-	var wg sync.WaitGroup
-	for i, l := range locked {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			text, where := sdists[Normalize(l.Name)].Metadata, l.Files[0].URL
-			if !l.FromSource {
-				where += ".metadata"
-				if text, errs[i] = get(ctx, c.Client, where, c.Delays); errs[i] != nil {
-					return
-				}
-			}
-			if out[i], errs[i] = ParseMetadata(text); errs[i] != nil {
-				errs[i] = fmt.Errorf("%s: %w", where, errs[i])
-			}
-		})
-	}
-	wg.Wait()
-	return out, errors.Join(errs...)
+// Export runs uv export on pyproject and lock, with args, from the lock
+// alone.
+func Export(ctx context.Context, up *Upstream, pyproject, lock []byte, args ...string) ([]byte, error) {
+	var out []byte
+	err := inProject(pyproject, lock, func(dir string) error {
+		var err error
+		out, err = up.UV.Export(ctx, dir, args...)
+		return err
+	})
+	return out, err
 }
 
-// scopeProjects returns, by scope, the pyproject.toml of each package
-// pins.txt pins backends for the build of alone, and of Playwright,
-// always: Playwright's from playwright-python's tag, each other's from
-// its source release, of sdists. A scope the lock builds no source
-// release of is an error, and so is one whose source release holds no
-// pyproject.toml.
-func scopeProjects(ctx context.Context, src *Sources, sdists map[string]Sdist, cf []byte, pins []Pin, locked []Locked) (map[string]project, error) {
-	text, where, err := playwrightProjectFile(ctx, src, cf)
+// CheckDrops fails if any of sources.toml's drops is no longer needed: it
+// has uv lock pyproject.toml without their overrides, with the groups
+// alone given, keeping lock's versions, and each dropped package must be
+// in what uv resolves, so some package still requires it. A resolve that
+// fails is an error too: it cannot say.
+func (p *Plan) CheckDrops(ctx context.Context, up *Upstream, alone []Group, lock []byte) error {
+	if len(p.Project.Drop) == 0 {
+		return nil
+	}
+	pyproject, err := p.undropped(alone)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := map[string]project{PlaywrightScope: {text, where}}
-	for scope := range Scoped(pins) {
-		if scope == PlaywrightScope {
-			continue
-		}
-		i := slices.IndexFunc(locked, func(l Locked) bool { return l.FromSource && Normalize(l.Name) == scope })
-		if i < 0 {
-			return nil, fmt.Errorf("pins.txt pins build backends for %s's build alone, and the lock builds no %s from source: "+
-				"say %q only of a package it builds from source, or of %s", scope, scope, KindBuild+"<package> alone", PlaywrightScope)
-		}
-		s := sdists[scope]
-		if s.Project == nil {
-			return nil, fmt.Errorf("%s holds no pyproject.toml at its top", locked[i].Files[0].Name)
-		}
-		out[scope] = project{s.Project, s.Where + "#pyproject.toml"}
+	undropped, err := Lock(ctx, up, pyproject, lock)
+	if err != nil {
+		return fmt.Errorf("resolve without %s's drop, to see each is still needed: %w", SourcesPath, err)
 	}
-	return out, nil
-}
-
-// buildNote is a build.lock pin's comment: the packages it builds, before
-// "from source".
-var buildNote = regexp.MustCompile(`^builds (.+?) from source\b`)
-
-// noteNames splits the packages a build.lock pin's comment names.
-var noteNames = regexp.MustCompile(`,\s*|\s+and\s+`)
-
-// CheckBuildNotes refuses a build.lock pin whose comment names a package
-// the lock builds no source release of: a pin left behind when the build
-// that needed it went, which every shared build venv would still install.
-func CheckBuildNotes(pins []Pin, locked []Locked) error {
-	built := map[string]bool{}
-	for i := range locked {
-		if locked[i].FromSource {
-			built[Normalize(locked[i].Name)] = true
+	var stale []string
+	for _, n := range p.Project.Drop {
+		if !bytes.Contains(undropped, []byte("[[package]]\nname = \""+n+"\"\n")) {
+			stale = append(stale, n)
 		}
 	}
-	var errs []error
-	for _, p := range pins {
-		if p.Kind != KindBuild || p.Scope != "" {
-			continue
-		}
-		m := buildNote.FindStringSubmatch(p.Note)
-		if m == nil {
-			continue
-		}
-		for _, name := range noteNames.Split(m[1], -1) {
-			if name = strings.TrimSpace(name); name != "" && !built[Normalize(name)] {
-				errs = append(errs, fmt.Errorf("pins.txt line %d says %s builds %s from source, and the lock builds no %s from source: "+
-					"name only the packages it builds, or drop the pin if nothing needs it", p.Line, p.Name, name, name))
-			}
-		}
+	if len(stale) > 0 {
+		return fmt.Errorf("%s: drop %s is no longer needed: no package of the set requires it, so take it out", SourcesPath, strings.Join(stale, ", "))
 	}
-	return errors.Join(errs...)
-}
-
-// choose runs pick on each of pinned, a few at once, and returns the
-// results in pinned's order, or every error, joined.
-func choose(ctx context.Context, c *PyPI, pinned []Pinned, pick func(context.Context, *PyPI, Pinned) (Locked, error)) ([]Locked, error) {
-	out := make([]Locked, len(pinned))
-	errs := make([]error, len(pinned))
-	slots := make(chan struct{}, fetchers)
-	var wg sync.WaitGroup
-	for i, p := range pinned {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			out[i], errs[i] = pick(ctx, c, p)
-		})
-	}
-	wg.Wait()
-	return out, errors.Join(errs...)
+	return nil
 }

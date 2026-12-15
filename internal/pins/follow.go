@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -27,7 +26,8 @@ var releaseTag = regexp.MustCompile(`^refs/tags/v(\d+\.\d+\.\d+)$`)
 // FollowUpstreamPlaywright returns cf with PLAYWRIGHT_VERSION and
 // PLAYWRIGHT_COMMIT moved into the range upstream's Dockerfile, at cf's
 // CHANGEDETECTION_COMMIT, asks of playwright, when the version cf names
-// is outside it, and a note saying so; cf as it is, and no note, when it
+// is outside it, and a note saying so; dockerfile is upstream's, at that
+// commit; cf as it is, and no note, when it
 // is inside. It takes the newest playwright-python release tag in that
 // range that is at least PlaywrightTagAge old, by the tag's own date: an
 // annotated tag's tagger's, or a plain tag's commit's committer's. So a
@@ -38,15 +38,7 @@ var releaseTag = regexp.MustCompile(`^refs/tags/v(\d+\.\d+\.\d+)$`)
 // fails, naming the newest and when it was tagged, so that pull request
 // stays red until one is. It asks GitHub's API nothing when cf is in
 // range.
-func FollowUpstreamPlaywright(ctx context.Context, src *Sources, cf []byte) (out []byte, note string, err error) {
-	dockerfileURL, err := Expand(cf, src.GitHub+upstreamDockerfile)
-	if err != nil {
-		return nil, "", err
-	}
-	dockerfile, err := get(ctx, src.Client, dockerfileURL, src.Delays)
-	if err != nil {
-		return nil, "", err
-	}
+func FollowUpstreamPlaywright(ctx context.Context, up *Upstream, cf, dockerfile []byte) (out []byte, note string, err error) {
 	spec, err := UpstreamRange(dockerfile, playwrightName)
 	if err != nil {
 		return nil, "", err
@@ -60,10 +52,10 @@ func FollowUpstreamPlaywright(ctx context.Context, src *Sources, cf []byte) (out
 			return cf, "", nil
 		}
 	}
-	if src.API == nil {
+	if up.API == nil {
 		return nil, "", fmt.Errorf("upstream's Dockerfile asks for %s%s, outside PLAYWRIGHT_VERSION %s, and no GitHub API is given to find a tag in it", playwrightName, spec, version)
 	}
-	tags, err := rangeTags(ctx, src, spec)
+	tags, err := rangeTags(ctx, up, spec)
 	if err != nil {
 		return nil, "", err
 	}
@@ -71,14 +63,14 @@ func FollowUpstreamPlaywright(ctx context.Context, src *Sources, cf []byte) (out
 		return nil, "", fmt.Errorf("upstream's Dockerfile asks for %s%s, and no playwright-python tag is in that range yet: "+
 			"the pull request stays red until one is", playwrightName, spec)
 	}
-	clock := src.API.Now
+	clock := up.API.Now
 	if clock == nil {
 		clock = time.Now
 	}
 	var newest tagged
 	for i := range tags {
 		t := &tags[i]
-		if dErr := dated(ctx, src, t); dErr != nil {
+		if dErr := dated(ctx, up, t); dErr != nil {
 			return nil, "", dErr
 		}
 		if i == 0 {
@@ -110,7 +102,7 @@ type tagged struct {
 
 // rangeTags returns playwright-python's release tags whose versions meet
 // spec, newest first.
-func rangeTags(ctx context.Context, src *Sources, spec string) ([]tagged, error) {
+func rangeTags(ctx context.Context, up *Upstream, spec string) ([]tagged, error) {
 	var refs []struct {
 		Ref    string `json:"ref"`
 		Object struct {
@@ -118,7 +110,7 @@ func rangeTags(ctx context.Context, src *Sources, spec string) ([]tagged, error)
 			Type string `json:"type"`
 		} `json:"object"`
 	}
-	if err := githubAPI(ctx, src, "/repos/"+PlaywrightRepository+"/git/matching-refs/tags/v", &refs); err != nil {
+	if err := githubAPI(ctx, up, "/repos/"+PlaywrightRepository+"/git/matching-refs/tags/v", &refs); err != nil {
 		return nil, err
 	}
 	var out []tagged
@@ -146,7 +138,7 @@ func rangeTags(ctx context.Context, src *Sources, spec string) ([]tagged, error)
 
 // dated gives t its commit and date: an annotated tag's tagger date and
 // the commit it names, or a plain tag's commit and its committer date.
-func dated(ctx context.Context, src *Sources, t *tagged) error {
+func dated(ctx context.Context, up *Upstream, t *tagged) error {
 	switch t.kind {
 	case "tag":
 		var tag struct {
@@ -158,7 +150,7 @@ func dated(ctx context.Context, src *Sources, t *tagged) error {
 				Type string `json:"type"`
 			} `json:"object"`
 		}
-		if err := githubAPI(ctx, src, "/repos/"+PlaywrightRepository+"/git/tags/"+t.sha, &tag); err != nil {
+		if err := githubAPI(ctx, up, "/repos/"+PlaywrightRepository+"/git/tags/"+t.sha, &tag); err != nil {
 			return err
 		}
 		if tag.Object.Type != "commit" {
@@ -174,7 +166,7 @@ func dated(ctx context.Context, src *Sources, t *tagged) error {
 				} `json:"committer"`
 			} `json:"commit"`
 		}
-		if err := githubAPI(ctx, src, "/repos/"+PlaywrightRepository+"/commits/"+t.sha, &c); err != nil {
+		if err := githubAPI(ctx, up, "/repos/"+PlaywrightRepository+"/commits/"+t.sha, &c); err != nil {
 			return err
 		}
 		t.commit, t.date = c.SHA, c.Commit.Committer.Date
@@ -190,30 +182,16 @@ func dated(ctx context.Context, src *Sources, t *tagged) error {
 // fullCommit is a full commit SHA, as the Containerfile pins one.
 var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// githubAPI asks GitHub's REST API for path, with src.GitHubToken when
-// it is set, and decodes the JSON answer into v.
-func githubAPI(ctx context.Context, src *Sources, path string, v any) error {
-	ctx, cancel := context.WithTimeout(ctx, tryTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.API.Base+path, http.NoBody)
+// githubAPI asks GitHub's REST API for path, with up.API.Token when it
+// is set, with up's attempts, and decodes the JSON answer into v.
+func githubAPI(ctx context.Context, up *Upstream, path string, v any) error {
+	header := http.Header{"Accept": {"application/vnd.github+json"}}
+	if up.API.Token != "" {
+		header.Set("Authorization", "Bearer "+up.API.Token)
+	}
+	body, err := up.getUpTo(ctx, up.API.Base+path, 8<<20, header)
 	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if src.API.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+src.API.Token)
-	}
-	resp, err := src.Client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GitHub's API answered %s for %s", resp.Status, path)
+		return fmt.Errorf("GitHub's API: %w", err)
 	}
 	return json.Unmarshal(body, v)
 }

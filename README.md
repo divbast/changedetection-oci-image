@@ -376,6 +376,8 @@ It sets these for changedetection.io:
 | `LC_ALL` | `en_US.UTF-8` | as upstream's image sets it; prices and numbers on the pages still follow each visitor's language |
 | `TMPDIR` | `/tmp` | temporary files go to the tmpfs |
 | `PYTHONDONTWRITEBYTECODE`, `PYTHONUNBUFFERED` | `1` | the root is read-only, and the code was compiled when the image was built; each log line reaches the engine at once |
+| `LITELLM_LOCAL_MODEL_COST_MAP` | `True` | the LLM library uses the price list built into the image, never fetching it from GitHub; set `False` to have it fetched, as `LITELLM_FETCH_PRICING_FROM_GITHUB=true` alone no longer does here: see [What the app contacts on its own](#what-the-app-contacts-on-its-own) |
+| `HF_XET_LOG_DEST` | `/dev/null` | hf-xet, a library the LLM library brings, would otherwise try to write a log file in the read-only home folder and print that it cannot each time it loads. Its own log lines, warnings included, are thrown away; when it fails, the app still gets the error. To see its log, set `HF_XET_LOG_DEST=/tmp/hf-xet/`: it writes a file for each process into that folder, in the 2 GiB `/tmp` |
 
 Every other variable keeps upstream's meaning and default, such as
 `BASE_URL`, `SALTED_PASS`, `HIDE_REFERER`, `FETCH_WORKERS`,
@@ -412,9 +414,14 @@ otherwise.
   if you do not want them.
 - **No version check.** The image turns it off, as
   [Settings](#settings) says.
-- **No LLM price list.** The LLM library changedetection.io uses can
-  fetch its price list from GitHub; changedetection.io turns that off
-  unless you set `LITELLM_FETCH_PRICING_FROM_GITHUB=true`.
+- **No LLM price list fetched.** The LLM library changedetection.io uses,
+  litellm, can fetch its list of model prices and limits from GitHub.
+  The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so it uses the list
+  built into it instead, which the image's build downloads from the same
+  address, so the list is as new as the image. Because litellm's own
+  setting wins, changedetection.io's `LITELLM_FETCH_PRICING_FROM_GITHUB=true`
+  does not turn the fetch back on here; set
+  `LITELLM_LOCAL_MODEL_COST_MAP=False` to have it.
 
 Everything else it connects to is what you set up: the pages you watch,
 their icons, your notification services, your proxies, an LLM service,
@@ -607,7 +614,13 @@ from its source release inside the build, with no network, against
 Docker Hardened Images' libraries, except where a package ships
 only pure Python, and tiktoken, whose source release carries no list of
 the Rust code it builds with, and which comes as PyPI's compiled wheels
-instead. Each file is checked by its sha256 before anything reads it.
+instead. Every package is locked by sha256 in `uv.lock`, and each file
+is checked against it when it is downloaded. One file is not locked, on
+purpose: litellm's list of model prices and limits, which the build
+downloads from litellm's own address each time it runs and builds into
+litellm, in place of the copy its release carries, so the image's list is
+as new as the image. The build fails unless litellm loads it, and when it
+holds fewer than half the models of the list litellm's release carries.
 Playwright is built from its release tag, and runs its driver on Docker
 Hardened Images' Node. `pdftohtml`, which reads PDF watches, comes from
 divbast's own build of poppler. Every image the build uses is pinned by
@@ -661,6 +674,11 @@ digest, run as its README says.
     capability, no new privileges, a read-only root, uid 65532, the image's
     program as PID 1, no shell, no system package manager, 5000 the only
     port, no traffic out, and the health check
+  - `TestImports`: every top-level module of every package in the app's
+    venv imports, as the app runs, with no network; PyYAML's `_yaml`
+    alone fails, as DHI's libyaml does not build it
+  - `TestImageEnv`: the image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`
+    and `HF_XET_LOG_DEST=/dev/null`
   - `TestFirstStartEmptyDatastore`: on a new volume, the app starts,
     becomes healthy, says no browser is set up, and everything it writes
     is 65532's
@@ -747,24 +765,18 @@ days after a release before it does, for anything divbast does not
 publish itself:
 
 - a changedetection.io release, which moves its version and commit
-  together, and in the same pull request writes `python/pins.txt` to
-  follow its new requirements, then the Python locks from it: each pin
-  whose range upstream changed says the new range, and moves, when it is
-  outside it, to the newest release in it; a package upstream adds is
-  pinned; a package upstream drops, or now pins itself, goes; and every
-  package the lock's releases require is pinned, and every pin a
-  requirement no longer meets moves, until nothing changes. Each release
-  it takes is at least three days old and not yanked; while none is, the
-  pull request stays red, and goes green once Renovate runs again. A run
-  that cannot settle the lock fails, naming the packages, for someone to
-  pin by hand. A new
-  package with C code to build, or one whose licence its metadata does
-  not state as an SPDX expression, still waits for someone to pin or
-  read it;
+  together, and in the same pull request writes `pyproject.toml` from its
+  new requirements and has uv resolve `uv.lock` from it, keeping every
+  version the new requirements allow. uv takes no release less than
+  three days old. A new package with C code to build still waits for
+  someone to name its compiled modules in the build's check, and one
+  whose licence its metadata does not state as an SPDX expression for
+  someone to read it;
 - a Playwright release in the range changedetection.io asks for, which
   moves its driver, by version and sha512, with it;
-- each pinned Python package, by its own pull request, which writes the
-  locks again;
+- each Python package in `uv.lock`, by its own pull request, within the
+  ranges `pyproject.toml` gives, and all of them once a week, by lock file
+  maintenance;
 - Docker Hardened Images' Python, both of its images in one pull
   request, and its Node, Go and package versions;
 - the poppler build, the Chromium image the tests use, and divbast/ci,
@@ -820,11 +832,12 @@ the last one and before its own daily slot.
   in to dhi.io first.
 - `just lint` runs every lint gate, and needs a running Docker daemon
   logged in to dhi.io, for `docker build --check`, and the network, for
-  the locks' check, which reads PyPI, GitHub, npm and crates.io.
-- `go run ./cmd/divbast-pins` writes the Python locks again, and
-  `python/pins.txt` to follow upstream's requirements;
-  `go run ./cmd/divbast-pins -check` writes nothing, and fails when
-  either is out of date.
+  the Python project's check, which reads PyPI, GitHub, npm and
+  crates.io.
+- `go run ./cmd/divbast-pins` writes `pyproject.toml` from
+  `python/sources.toml`, has uv lock it into `uv.lock`, and writes what
+  follows from the lock; `go run ./cmd/divbast-pins -check` writes
+  nothing, and fails when any of them is out of date.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
   so must it for `just ci`.
