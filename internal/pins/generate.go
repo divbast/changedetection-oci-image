@@ -339,6 +339,7 @@ func (p *Plan) Settle(ctx context.Context, up *Upstream, b *Backends, lock []byt
 	if pyproject, err = p.Pyproject(alone); err != nil || check {
 		return pyproject, lock, alone, err
 	}
+	var moved []string
 	for range maxLocks {
 		if lock, err = Lock(ctx, up, pyproject, lock); err != nil {
 			return nil, nil, nil, err
@@ -351,7 +352,16 @@ func (p *Plan) Settle(ctx context.Context, up *Upstream, b *Backends, lock []byt
 		if buildErr != nil {
 			return nil, nil, nil, buildErr
 		}
-		if slices.EqualFunc(next, alone, func(a, b Group) bool { return slices.Equal(a.Requires, b.Requires) }) && slices.Equal(build, p.Project.Build) {
+		moved = moved[:0]
+		for i, g := range next {
+			if i >= len(alone) || !slices.Equal(g.Requires, alone[i].Requires) {
+				moved = append(moved, g.Name)
+			}
+		}
+		if !slices.Equal(build, p.Project.Build) {
+			moved = append(moved, BuildGroup)
+		}
+		if len(moved) == 0 {
 			return pyproject, lock, alone, nil
 		}
 		alone, p.Project.Build = next, build
@@ -359,7 +369,7 @@ func (p *Plan) Settle(ctx context.Context, up *Upstream, b *Backends, lock []byt
 			return nil, nil, nil, err
 		}
 	}
-	return nil, nil, nil, fmt.Errorf("the groups did not settle after %d locks: each lock moved a package whose build then asked for other backends", maxLocks)
+	return nil, nil, nil, fmt.Errorf("the groups did not settle after %d locks: each lock moved a package whose build then asked for other backends, last in %s", maxLocks, strings.Join(moved, ", "))
 }
 
 // Finish returns every file that follows from pyproject and lock, the

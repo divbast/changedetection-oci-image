@@ -118,7 +118,7 @@ func (b *Backends) For(ctx context.Context, pyproject, lock []byte) ([]string, e
 				// the build venv's own pip runs the build, and meets it
 				continue
 			case Normalize(m[1]) == installer:
-				return fmt.Errorf("%s's [build-system] requires %s, and the build venv's own pip, which runs every build, is not held to a range: build it alone, or take its wheels", who, r)
+				return fmt.Errorf("%s's [build-system] requires %s, and the build venv's own pip, which runs every build, is not held to a range: take its wheels, or bound pip in the build venv by hand", who, r)
 			}
 			if dep, ok := built[Normalize(m[1])]; ok {
 				if met, satErr := satisfiesAny(dep.Version, m[3]); satErr != nil || !met {

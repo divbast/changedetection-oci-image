@@ -599,3 +599,46 @@ func TestBuildBoundsPip(t *testing.T) {
 		t.Errorf("run with a pip range = %d\n%s; want 1, naming it", code, stderr)
 	}
 }
+
+// TestBuildBoundsSettleBuildGroup locks again when only the group build
+// moves: from a settled repository, upstream adds native, which ships
+// compiled wheels and whose source release asks for flit-core. The lock
+// before holds no native, so the first lock is made without flit-core,
+// and no group alone moves; the run must lock once more, so build holds
+// flit-core and uv.lock holds it too.
+func TestBuildBoundsSettleBuildGroup(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, sources)
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr)
+	}
+	alone := func() string {
+		pyproject := read(t, dir, "pyproject.toml")
+		_, after, _ := strings.Cut(pyproject, "\nbuild-jq = [")
+		groups, _, _ := strings.Cut(after, "[tool.uv]")
+		return groups
+	}
+	before := alone()
+	srv.add(
+		wheelFile(t, "native", "1.0", "cp315-cp315-manylinux_2_28_x86_64"),
+		wheelFile(t, "native", "1.0", "cp315-cp315-manylinux_2_28_aarch64"),
+		sdistFile(t, "native", "1.0", "flit-core>=3.2"),
+		wheelFile(t, "flit-core", "3.12.0", "py3-none-any"),
+	)
+	srv.set(upstream + "native\n")
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run with native added = %d\n%s", code, stderr)
+	}
+	if got := alone(); got != before {
+		t.Fatalf("the groups alone moved, so this run proves nothing of build alone:\n%s\nwas\n%s", got, before)
+	}
+	if got := build(t, dir); !strings.Contains(got, "\"flit-core>=3.2\",") {
+		t.Errorf("build = %q; want flit-core>=3.2, native's", got)
+	}
+	if lock := read(t, dir, "uv.lock"); !strings.Contains(lock, "name = \"flit-core\"\nversion = \"3.12.0\"") {
+		t.Errorf("uv.lock does not hold flit-core 3.12.0, so it was not locked again with the new group:\n%s", lock)
+	}
+	if code, stdout, stderr := runIn(t, up, dir, "-check"); code != 0 {
+		t.Errorf("-check after the run = %d\n%s%s", code, stdout, stderr)
+	}
+}
