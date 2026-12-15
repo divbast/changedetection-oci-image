@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -331,7 +332,8 @@ var fromSource = regexp.MustCompile(`(?m)^ARG PYTHON_FROM_SOURCE=(.*)$`)
 // checks them: pyproject.toml takes upstream's requirements, then OpenCV
 // in the range upstream's Dockerfile asks and what Playwright requires;
 // each group alone holds what its [build-system] pins with ==, jq's read
-// from the source release the lock holds, after a second lock; jq and
+// from the source release the lock holds, after a second lock, as the
+// group build holds what the source releases ask for besides; jq and
 // frozen, whose release ships compiled wheels for older Pythons alone,
 // build from source; the driver's ARGs, the bounds and ty.toml follow;
 // and -check passes until a file goes stale.
@@ -344,6 +346,9 @@ func TestGenerateAndCheck(t *testing.T) {
 	pyproject := read(t, dir, "pyproject.toml")
 	for _, want := range []string{
 		"dependencies = [\n    \"demo==1.0\",\n    \"jq~=1.13\",\n    \"frozen\",\n    \"reader\",\n    \"opencv-python-headless>=4.8.0.76\",\n    \"pyee>=13,<14\",\n]",
+		// jq's setuptools>=43 and frozen's >=47 met together; jq's and
+		// Playwright's == pins are their own groups'
+		"build = [\n    \"cython>=3.2.9\",\n    \"setuptools>=47\",\n    \"setuptools-scm>=8\",\n]",
 		"build-jq = [\n    \"cython==3.2.3\",\n]",
 		"build-playwright = [\n    \"setuptools==80.9.0\",\n]",
 		"[{ group = \"build\" }, { group = \"build-jq\" }]",
@@ -368,10 +373,10 @@ func TestGenerateAndCheck(t *testing.T) {
 	if !strings.Contains(bounds, `"allowedVersions": "/^v?1\\.56\\.[0-9]+$/"`) {
 		t.Errorf("renovate-bounds.json holds no Playwright tag range:\n%s", bounds)
 	}
-	// cython is build's and jq's, at two versions; setuptools is
-	// Playwright's alone, which build does not name
-	if !strings.Contains(bounds, "\"matchDepNames\": [\n        \"cython\"\n      ],\n      \"enabled\": false") {
-		t.Errorf("renovate-bounds.json does not leave cython, build's and jq's, to lock file maintenance alone:\n%s", bounds)
+	// cython is build's and jq's, at two versions, and setuptools
+	// build's and Playwright's
+	if !strings.Contains(bounds, "\"matchDepNames\": [\n        \"cython\",\n        \"setuptools\"\n      ],\n      \"enabled\": false") {
+		t.Errorf("renovate-bounds.json does not leave cython and setuptools, held twice, to lock file maintenance alone:\n%s", bounds)
 	}
 	if ty := read(t, dir, "ty.toml"); !strings.Contains(ty, `python-version = "3.15"`) {
 		t.Errorf("ty.toml = %q; want python-version 3.15", ty)
@@ -470,5 +475,170 @@ func TestUsage(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run(t.Context(), []string{"extra"}, &pins.Upstream{}, &out, &errOut); code != 2 {
 		t.Errorf("run(extra) = %d; want 2", code)
+	}
+}
+
+// build is the group build pyproject.toml in dir holds, one requirement a
+// line.
+func build(t *testing.T, dir string) string {
+	t.Helper()
+	pyproject := read(t, dir, "pyproject.toml")
+	_, after, ok := strings.Cut(pyproject, "\nbuild = [\n")
+	if !ok {
+		t.Fatalf("pyproject.toml holds no group build:\n%s", pyproject)
+	}
+	group, _, _ := strings.Cut(after, "]\n")
+	return group
+}
+
+// add puts each release on the fixture's index.
+func (s *server) add(files ...release) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, f := range files {
+		s.files[f.file] = f
+	}
+}
+
+// TestBuildBoundsFollowSources moves frozen, as Renovate's pep621 manager
+// does, to a release whose source release asks for a newer setuptools:
+// -check then fails with the bound's diff, and a run moves the bound and
+// the lock. A requirement whose marker the image's Python does not meet
+// is left out.
+func TestBuildBoundsFollowSources(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, sources)
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47", "flit-core ; python_version < '3.10'", "maturin ; sys_platform == 'win32'"))
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr)
+	}
+	if got := build(t, dir); strings.Contains(got, "flit") || strings.Contains(got, "maturin") {
+		t.Errorf("build = %q; a requirement whose marker the image's Python does not meet is in it", got)
+	}
+	srv.add(
+		wheelFile(t, "frozen", "1.9.0", "py3-none-any"),
+		sdistFile(t, "frozen", "1.9.0", "setuptools>=80.10"),
+		wheelFile(t, "setuptools", "80.10.0", "py3-none-any"),
+	)
+	// what Renovate's pep621 manager does: uv lock --upgrade-package
+	cmd := exec.CommandContext(t.Context(), "uv", "lock", "--upgrade-package", "frozen")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), up.UV.Env...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("uv lock --upgrade-package frozen: %v\n%s", err, out)
+	}
+	code, stdout, stderr := runIn(t, up, dir, "-check")
+	if code != 1 || !strings.Contains(stdout, "+    \"setuptools>=80.10\",") {
+		t.Errorf("-check after frozen moved = %d\n%s%s; want 1 and the bound's diff", code, stdout, stderr)
+	}
+	if code, _, stderr = runIn(t, up, dir); code != 0 {
+		t.Fatalf("run after frozen moved = %d\n%s", code, stderr)
+	}
+	if got := build(t, dir); !strings.Contains(got, "\"setuptools>=80.10\",") {
+		t.Errorf("build = %q; want setuptools>=80.10", got)
+	}
+	if lock := read(t, dir, "uv.lock"); !strings.Contains(lock, "name = \"setuptools\"\nversion = \"80.10.0\"") {
+		t.Errorf("uv.lock does not hold setuptools 80.10.0:\n%s", lock)
+	}
+	if code, stdout, stderr = runIn(t, up, dir, "-check"); code != 0 {
+		t.Errorf("-check after the run = %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// TestBuildBoundsDisjoint fails a run whose asks of one backend no release
+// meets together, naming both askers, and writes nothing.
+func TestBuildBoundsDisjoint(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, strings.Replace(sources, `build = ["cython>=3.2.9"`, `build = ["cython>=3.2.9", "setuptools>=80"`, 1))
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47,<50"))
+	code, _, stderr := runIn(t, up, dir)
+	if code != 1 || !strings.Contains(stderr, "the build backend setuptools: python/sources.toml asks for setuptools>=80, and frozen 1.8.0 asks for setuptools") ||
+		!strings.Contains(stderr, "no release meets both") {
+		t.Errorf("run with disjoint asks = %d\n%s; want 1, naming both asks", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pyproject.toml")); err == nil {
+		t.Error("a run that failed wrote pyproject.toml")
+	}
+}
+
+// TestBuildBoundsBuiltFirst checks an ask of a package the image builds
+// from source against the release uv.lock holds, rather than adding it.
+func TestBuildBoundsBuiltFirst(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, sources)
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47", "jq>=1.13"))
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr)
+	}
+	if got := build(t, dir); strings.Contains(got, "jq") {
+		t.Errorf("build = %q; jq, which the image builds from source, is in it", got)
+	}
+	up, dir, srv, _ = fixture(t, sources)
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47", "jq>=2"))
+	code, _, stderr := runIn(t, up, dir)
+	if code != 1 || !strings.Contains(stderr, "frozen 1.8.0's [build-system] requires jq>=2, and uv.lock holds jq 1.13.0") {
+		t.Errorf("run with an ask the built-first release does not meet = %d\n%s; want 1, naming both", code, stderr)
+	}
+}
+
+// TestBuildBoundsPip leaves out a bare ask of pip, which the build venv
+// runs every build with, and refuses one with a version.
+func TestBuildBoundsPip(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, sources)
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47", "pip"))
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr)
+	}
+	if got := build(t, dir); strings.Contains(got, "pip") {
+		t.Errorf("build = %q; pip is in it", got)
+	}
+	up, dir, srv, _ = fixture(t, sources)
+	srv.add(sdistFile(t, "frozen", "1.8.0", "setuptools>=47", "pip>=25"))
+	if code, _, stderr := runIn(t, up, dir); code != 1 || !strings.Contains(stderr, "frozen 1.8.0's [build-system] requires pip>=25") {
+		t.Errorf("run with a pip range = %d\n%s; want 1, naming it", code, stderr)
+	}
+}
+
+// TestBuildBoundsSettleBuildGroup locks again when only the group build
+// moves: from a settled repository, upstream adds native, which ships
+// compiled wheels and whose source release asks for flit-core. The lock
+// before holds no native, so the first lock is made without flit-core,
+// and no group alone moves; the run must lock once more, so build holds
+// flit-core and uv.lock holds it too.
+func TestBuildBoundsSettleBuildGroup(t *testing.T) {
+	t.Parallel()
+	up, dir, srv, _ := fixture(t, sources)
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr)
+	}
+	alone := func() string {
+		pyproject := read(t, dir, "pyproject.toml")
+		_, after, _ := strings.Cut(pyproject, "\nbuild-jq = [")
+		groups, _, _ := strings.Cut(after, "[tool.uv]")
+		return groups
+	}
+	before := alone()
+	srv.add(
+		wheelFile(t, "native", "1.0", "cp315-cp315-manylinux_2_28_x86_64"),
+		wheelFile(t, "native", "1.0", "cp315-cp315-manylinux_2_28_aarch64"),
+		sdistFile(t, "native", "1.0", "flit-core>=3.2"),
+		wheelFile(t, "flit-core", "3.12.0", "py3-none-any"),
+	)
+	srv.set(upstream + "native\n")
+	if code, _, stderr := runIn(t, up, dir); code != 0 {
+		t.Fatalf("run with native added = %d\n%s", code, stderr)
+	}
+	if got := alone(); got != before {
+		t.Fatalf("the groups alone moved, so this run proves nothing of build alone:\n%s\nwas\n%s", got, before)
+	}
+	if got := build(t, dir); !strings.Contains(got, "\"flit-core>=3.2\",") {
+		t.Errorf("build = %q; want flit-core>=3.2, native's", got)
+	}
+	if lock := read(t, dir, "uv.lock"); !strings.Contains(lock, "name = \"flit-core\"\nversion = \"3.12.0\"") {
+		t.Errorf("uv.lock does not hold flit-core 3.12.0, so it was not locked again with the new group:\n%s", lock)
+	}
+	if code, stdout, stderr := runIn(t, up, dir, "-check"); code != 0 {
+		t.Errorf("-check after the run = %d\n%s%s", code, stdout, stderr)
 	}
 }

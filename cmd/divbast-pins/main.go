@@ -13,7 +13,8 @@
 //     a full commit, written with the Containerfile's ARGs as ${NAME};
 //     what the image adds (extra), leaves out of upstream's (leave_out)
 //     and never installs though a package requires it (drop); the build
-//     backends (build); the packages whose build asks for a backend at a
+//     backends no source release names, or bounds the image adds to those
+//     they do (build); the packages whose build asks for a backend at a
 //     version no other build takes (alone); and those the image takes
 //     PyPI's compiled wheels of (wheels), each with its reason;
 //   - the Containerfile's dhi.io/python images, which must be one Python,
@@ -29,14 +30,24 @@
 // Dockerfile asks, when PLAYWRIGHT_VERSION is outside it. It writes:
 //   - pyproject.toml: upstream's requirements, less leave_out, then extra,
 //     then OpenCV in the range upstream's Dockerfile installs, and what
-//     playwright-python's pyproject.toml requires; the group build; a
-//     group build-<name> for each package alone, and for Playwright,
+//     playwright-python's pyproject.toml requires; the group build, one
+//     requirement for each backend build names, or that the source
+//     release of a package of PYTHON_FROM_SOURCE, at the version the lock
+//     holds, or playwright-python's pyproject.toml asks for in its
+//     [build-system] requires, under a marker the image's Linux CPython
+//     meets, but what a build alone pins with ==, and pip, the build
+//     venv's own: its range the one that meets every ask, and asks no
+//     release meets together an error naming both; a backend the image
+//     itself builds from source is left out, and the release the lock
+//     holds must meet its asks; a group build-<name> for each package
+//     alone, and for Playwright,
 //     each with the backends its [build-system] pins with ==, read from
 //     its source release at the version the lock holds, or from
 //     playwright-python's at PLAYWRIGHT_COMMIT; and drop, as overrides;
 //   - uv.lock, which uv resolves from it, keeping every version the
 //     uv.lock already there allows, and again while a lock moves a
-//     package alone to a release that pins other backends. Without
+//     package to a release that asks for other backends, four times at
+//     most. Without
 //     -check, it also resolves the set without drop's overrides, and
 //     fails when no package still requires a dropped one;
 //   - the Containerfile's PYTHON_FROM_SOURCE: the packages of the app's
@@ -159,7 +170,7 @@ func generate(ctx context.Context, up *pins.Upstream, root *os.Root, check bool)
 	case err != nil:
 		return nil, nil, err
 	}
-	pyproject, lock, alone, err := plan.Settle(ctx, up, lock, check)
+	pyproject, lock, alone, err := plan.Settle(ctx, up, pins.NewBackends(up, plan), lock, check)
 	if err != nil {
 		return nil, nil, err
 	}

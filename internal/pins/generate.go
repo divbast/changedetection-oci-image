@@ -73,8 +73,10 @@ type Plan struct {
 	Dockerfile []byte
 	Playwright PlaywrightProject
 	// Project is pyproject.toml, but for its groups alone, which follow
-	// from the lock.
+	// from the lock, and its group build, which Settle sets from the lock.
 	Project Project
+	// hand is python/sources.toml's build, normalised.
+	hand []string
 	// Ty and Ruff are ty.toml and ruff.toml with the Containerfile's
 	// Python, each nil when the repository has none.
 	Ty, Ruff []byte
@@ -131,6 +133,7 @@ func Prepare(ctx context.Context, up *Upstream, root *os.Root, follow bool) (*Pl
 	if p.Project, err = p.project(ctx, up); err != nil {
 		return nil, err
 	}
+	p.hand = p.Project.Build
 	return p, nil
 }
 
@@ -319,16 +322,24 @@ func exactRequires(project []byte, where string) ([]string, error) {
 
 // Settle has uv lock the project, starting from lock, the uv.lock there is
 // now, nil for none, and keeping every version it allows, then reads the
-// groups alone from the new lock and locks again until they stay. It
-// returns pyproject.toml, uv.lock and the groups. In check, it locks
-// nothing: it returns pyproject.toml with the groups lock gives, and lock.
-func (p *Plan) Settle(ctx context.Context, up *Upstream, lock []byte, check bool) (pyproject, out []byte, alone []Group, err error) {
+// groups alone and the group build, which b gives, from the new lock, and
+// locks again until they stay. It returns pyproject.toml, uv.lock and the
+// groups alone. In check, it locks nothing: it returns pyproject.toml
+// with the groups lock gives, and lock.
+func (p *Plan) Settle(ctx context.Context, up *Upstream, b *Backends, lock []byte, check bool) (pyproject, out []byte, alone []Group, err error) {
 	if alone, err = p.AloneGroups(ctx, up, lock); err != nil {
+		return nil, nil, nil, err
+	}
+	if pyproject, err = p.Pyproject(alone); err != nil {
+		return nil, nil, nil, err
+	}
+	if p.Project.Build, err = b.For(ctx, pyproject, lock); err != nil {
 		return nil, nil, nil, err
 	}
 	if pyproject, err = p.Pyproject(alone); err != nil || check {
 		return pyproject, lock, alone, err
 	}
+	var moved []string
 	for range maxLocks {
 		if lock, err = Lock(ctx, up, pyproject, lock); err != nil {
 			return nil, nil, nil, err
@@ -337,15 +348,28 @@ func (p *Plan) Settle(ctx context.Context, up *Upstream, lock []byte, check bool
 		if groupErr != nil {
 			return nil, nil, nil, groupErr
 		}
-		if slices.EqualFunc(next, alone, func(a, b Group) bool { return slices.Equal(a.Requires, b.Requires) }) {
+		build, buildErr := b.For(ctx, pyproject, lock)
+		if buildErr != nil {
+			return nil, nil, nil, buildErr
+		}
+		moved = moved[:0]
+		for i, g := range next {
+			if i >= len(alone) || !slices.Equal(g.Requires, alone[i].Requires) {
+				moved = append(moved, g.Name)
+			}
+		}
+		if !slices.Equal(build, p.Project.Build) {
+			moved = append(moved, BuildGroup)
+		}
+		if len(moved) == 0 {
 			return pyproject, lock, alone, nil
 		}
-		alone = next
+		alone, p.Project.Build = next, build
 		if pyproject, err = p.Pyproject(alone); err != nil {
 			return nil, nil, nil, err
 		}
 	}
-	return nil, nil, nil, fmt.Errorf("the groups alone did not settle after %d locks: each lock moved a package whose build alone then asked for other backends", maxLocks)
+	return nil, nil, nil, fmt.Errorf("the groups did not settle after %d locks: each lock moved a package whose build then asked for other backends, last in %s", maxLocks, strings.Join(moved, ", "))
 }
 
 // Finish returns every file that follows from pyproject and lock, the
