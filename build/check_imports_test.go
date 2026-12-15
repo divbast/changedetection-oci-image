@@ -38,6 +38,8 @@ def count(body):
     return Counted(len(models)) if models else Rejected("no models")
 
 class Loader:
+    min_model_count = 1
+    max_shrink_ratio = 0.5
     def install(self, body, _):
         return count(body)
 
@@ -45,7 +47,7 @@ class Native:
     NativeRejected = Rejected
     class NativeModelCostMap:
         finalize = staticmethod(count)
-        bundled = staticmethod(lambda **_: Loader())
+        bundled = staticmethod(lambda: Loader())
 
 body = pathlib.Path(fetched).read_bytes()
 costs = types.ModuleType("costs")
@@ -55,15 +57,11 @@ costs.get_model_cost_map_source_info = lambda: {
 }
 costs.git_blob_id = lambda b: hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
 costs.GetModelCostMap = types.SimpleNamespace(read_local_model_cost_map_bytes=lambda: body)
-constants = types.ModuleType("constants")
-constants.MODEL_COST_MAP_MIN_MODEL_COUNT = 1
-constants.MODEL_COST_MAP_MAX_SHRINK_RATIO = 0.5
 if broken == "native":
     del Native.NativeModelCostMap.bundled
 sys.modules["litellm"] = types.ModuleType("litellm")
 sys.modules["litellm.litellm_core_utils"] = types.ModuleType("litellm_core_utils")
 sys.modules["litellm.litellm_core_utils.get_model_cost_map"] = costs
-sys.modules["litellm.constants"] = constants
 sys.modules["litellm.rust_bridge"] = types.ModuleType("rust_bridge")
 sys.modules["litellm.rust_bridge._native"] = Native
 
