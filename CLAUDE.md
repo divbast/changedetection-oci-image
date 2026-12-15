@@ -172,11 +172,25 @@ the same machine.
     reason. A `leave_out` upstream no longer names, a `drop` nothing
     requires any more, and a `drop` the project names itself each fail
     the command;
-  - `build`: the build backends every source build shares, the group
-    `build`, each with a lower bound, the oldest release a source
-    release asks for, and an upper bound only where one asks for it,
-    each with that source in its comment. Renovate's pep621 manager
-    skips a dependency with no version, so every entry has one;
+  - `build`: what the group `build` needs beyond what the builds ask
+    for, each with its reason: ninja, which meson-python and
+    scikit-build run as a program; pycparser, for cffi, built first;
+    hatch-mypyc and mypy, for chardet's mypyc hook; vcs-versioning above
+    its pre-release; and lower bounds on the backends a source release
+    names with no version, since Renovate's pep621 manager skips a
+    dependency with none. The command writes the rest of the group from
+    the `[build-system]` requires of each source release of
+    `PYTHON_FROM_SOURCE`, read from the release `uv.lock` holds, by its
+    sha256, never run, and of playwright-python's `pyproject.toml`:
+    markers judged for the image's Linux CPython on each architecture,
+    each backend's asks met together with `build`'s in one range (lxml's
+    Cython below 3.3, charset-normalizer's setuptools below 84.3), and
+    asks no release meets together an error naming both. What a build
+    alone pins with `==` is its own group's, not `build`'s. A backend the
+    image builds from source itself (cffi) is left out, and its locked
+    release must meet the asks. pip, the build venv's own, meets a bare
+    ask; one with a version fails. The command locks again until the
+    group stays, and `-check` reads the committed lock's source releases;
   - `alone`: jq and litellm, each of which asks for a backend at a
     version no other build takes. Each gets the group `build-<name>`:
     what its source release's `[build-system]` pins with `==`, read from
@@ -184,7 +198,7 @@ the same machine.
     run. Playwright gets `build-playwright` the same way, from
     playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT`. Each
     group conflicts with `build` in `[tool.uv]`, so uv resolves it apart.
-    When a lock moves a package alone to a release that pins other
+    When a lock moves a package to a release that asks for other
     backends, the command locks again, until the groups stay. Its venv
     takes `build`, then its own group over it. A package in `alone` that
     the image does not build from source, or whose release pins nothing
