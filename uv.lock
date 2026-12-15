@@ -23,6 +23,9 @@ conflicts = [[
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P3D"
 
+[manifest]
+overrides = [{ name = "changedetection-io", marker = "sys_platform == 'never'" }]
+
 [[package]]
 name = "aenum"
 version = "2.2.6"
@@ -357,94 +360,9 @@ wheels = [
 ]
 
 [[package]]
-name = "changedetection-io"
-version = "0.71.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "apprise" },
-    { name = "arrow" },
-    { name = "authlib" },
-    { name = "babel" },
-    { name = "beautifulsoup4" },
-    { name = "blinker" },
-    { name = "brotli" },
-    { name = "changedetection-io-skin-bookstyle" },
-    { name = "changedetection-io-skin-catppuccin" },
-    { name = "chardet" },
-    { name = "cryptography" },
-    { name = "defusedxml" },
-    { name = "diff-match-patch" },
-    { name = "elementpath" },
-    { name = "extruct" },
-    { name = "feedgen" },
-    { name = "feedparser" },
-    { name = "flask" },
-    { name = "flask-babel" },
-    { name = "flask-compress" },
-    { name = "flask-cors" },
-    { name = "flask-login" },
-    { name = "flask-paginate" },
-    { name = "flask-restful" },
-    { name = "flask-socketio" },
-    { name = "flask-wtf" },
-    { name = "gevent" },
-    { name = "greenlet" },
-    { name = "inscriptis" },
-    { name = "jinja2" },
-    { name = "jq" },
-    { name = "jsonpath-ng" },
-    { name = "jsonschema" },
-    { name = "linkify-it-py" },
-    { name = "litellm" },
-    { name = "loguru" },
-    { name = "lxml" },
-    { name = "mcp-types" },
-    { name = "meteorjson" },
-    { name = "openapi-core", extra = ["flask"] },
-    { name = "openpyxl" },
-    { name = "paho-mqtt" },
-    { name = "panzi-json-logic" },
-    { name = "pluggy" },
-    { name = "price-parser" },
-    { name = "psutil" },
-    { name = "puremagic" },
-    { name = "pydantic" },
-    { name = "pyppeteer-ng" },
-    { name = "pyppeteerstealth" },
-    { name = "pytest" },
-    { name = "pytest-flask" },
-    { name = "pytest-mock" },
-    { name = "pytest-xdist" },
-    { name = "python-engineio" },
-    { name = "python-socketio" },
-    { name = "pytz" },
-    { name = "pyyaml" },
-    { name = "rank-bm25" },
-    { name = "rapidfuzz" },
-    { name = "referencing" },
-    { name = "regex" },
-    { name = "requests", extra = ["socks"] },
-    { name = "requests-file" },
-    { name = "segno" },
-    { name = "selenium" },
-    { name = "timeago" },
-    { name = "tzdata" },
-    { name = "validators" },
-    { name = "werkzeug" },
-    { name = "wtforms" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8f/87/53f6c2ccb1d21901122f4cbadad8ac3ba92922eb589706d71fa74a0974f4/changedetection_io-0.71.3.tar.gz", hash = "sha256:272622ce5156b27a54137d9bda07280fa5676ad31f96289b6b884887a79682da", size = 5568648, upload-time = "2026-12-11T17:42:33.187Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/49/009b2bf4f151b6a07569c6dd724befd9e3bfffca2008bbdefb2e4b449396/changedetection_io-0.71.3-py3-none-any.whl", hash = "sha256:115334e99ac8f4f80367a80a1dac7374d309191e85c55920a8491c870a0addc0", size = 6141110, upload-time = "2026-12-11T17:42:31.492Z" },
-]
-
-[[package]]
 name = "changedetection-io-skin-bookstyle"
 version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "changedetection-io" },
-]
 sdist = { url = "https://files.pythonhosted.org/packages/65/d3/c9cf6cbbe433c6bdc42a6d9868928526d29eee8dd958f8aff32e571d2128/changedetection_io_skin_bookstyle-0.1.2.tar.gz", hash = "sha256:59cefbedc8876cf522cca85cb0f6a5574013d424713598264e66a6c1e53485dc", size = 611527, upload-time = "2026-12-10T21:36:23.376Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f2/66/9fcb26cdb72e700d28f0cbdcc3248ed7d29660e4973a8cddded6972d1024/changedetection_io_skin_bookstyle-0.1.2-py3-none-any.whl", hash = "sha256:957716f187b2755a564481803fe26f543fa2ea80f211bd10dbf3adff6714a1fc", size = 619086, upload-time = "2026-12-10T21:36:22.109Z" },
@@ -454,9 +372,6 @@ wheels = [
 name = "changedetection-io-skin-catppuccin"
 version = "0.1.4"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "changedetection-io" },
-]
 sdist = { url = "https://files.pythonhosted.org/packages/db/d4/4100efff6d3404ef448f7695900ae8a11b91950bccb0298ed78803695bd3/changedetection_io_skin_catppuccin-0.1.4.tar.gz", hash = "sha256:587f19a7e55f8b2d5e478cf6d42fe15b414fac3938bc88e1d1d3845e8b8cefa0", size = 398193, upload-time = "2026-12-11T10:16:59.716Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/91/c8/3a87f87f102c10efff93742bce9675576ad8f1d1073062b15e5436287f22/changedetection_io_skin_catppuccin-0.1.4-py3-none-any.whl", hash = "sha256:5a1f7d73672b76dc9a7af4b066a3d9b3871aaf70223c7bf94b8ddf25e30a83e0", size = 393771, upload-time = "2026-12-11T10:16:58.421Z" },

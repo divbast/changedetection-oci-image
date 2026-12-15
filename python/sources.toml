@@ -29,7 +29,9 @@ leave_out = []
 # drop: packages another package requires but never imports, each with
 # its reason. pyproject.toml overrides each with a marker no platform
 # meets, so uv never resolves it and the image does not install it.
-drop = []
+drop = [
+    { name = "changedetection-io", reason = "the skins require the app itself, which the image runs from its source tree, so upstream's requirements.txt and Dockerfile leave it out of the resolution" },
+]
 
 # build: what the build group needs beyond what the source releases ask
 # for. The command reads the source release of each package

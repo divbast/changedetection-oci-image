@@ -84,8 +84,11 @@ func TestImports(t *testing.T) {
 		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize),
 		// No -O, as PID 1 runs the app, /app/venv/bin/python
 		// /app/changedetection.py, and as the build compiled the venv's
-		// bytecode: each module imports here as it would in the app
-		Entrypoint: []string{venvPython}, Args: []string{"-I", "-c", script},
+		// bytecode: each module imports here as it would in the app, with
+		// /app first on the path, as the script's directory puts it there
+		Entrypoint: []string{venvPython}, Args: []string{"-I", "-c", "import sys; sys.path.insert(0, '/app')\n" + script},
+		// The app logs at DEBUG on import, before main() applies LOGGER_LEVEL, so only loguru's own variable governs it
+		Env: map[string]string{"LOGURU_LEVEL": "WARNING"},
 	})
 	if err != nil {
 		t.Fatal(err)

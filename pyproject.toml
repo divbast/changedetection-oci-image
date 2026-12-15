@@ -141,3 +141,8 @@ conflicts = [
     [{ group = "build" }, { group = "build-litellm" }],
     [{ group = "build" }, { group = "build-playwright" }],
 ]
+# The packages python/sources.toml drops: another package requires each,
+# and none is ever imported, so no platform installs it
+override-dependencies = [
+    "changedetection-io ; sys_platform == 'never'",
+]
