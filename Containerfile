@@ -37,7 +37,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
-ARG NODE_IMAGE=dhi.io/node:24.23.0-debian13@sha256:39abd6f77768d1ff7de438c9eaee1304be3e359ce9f5a8598e4f43023e5546e5
+ARG NODE_IMAGE=dhi.io/node:24.24.0-debian13@sha256:f7e65eb7a845b59e20d70df0e509cb7af84ce0249d5ba050916905025085eb68
 # The packages of uv.lock's app set the image builds from their source
 # releases, against DHI's libraries: each with C or Rust code, which is
 # any that ships a compiled wheel or no wheel, but those
