@@ -320,8 +320,11 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
 def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
     """Run check_cost_map's checks, which read litellm's private modules, and return what they found."""
     costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
-    constants = importlib.import_module("litellm.constants")
     native = importlib.import_module("litellm.rust_bridge._native")
+    # The floor and shrink ratio litellm applies to a fetch: its Rust core's
+    # defaults, which bundled() takes when given no limits
+    loader = native.NativeModelCostMap.bundled()
+    floor, ratio = loader.min_model_count, loader.max_shrink_ratio
     body = path.read_bytes()
     source = costs.get_model_cost_map_source_info()
     if source["source"] != "local" or not source["is_env_forced"]:
@@ -330,18 +333,14 @@ def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[
         fail(f"the cost map compiled into litellm is not {path}: it is git blob {source['source_revision']}")
     if costs.GetModelCostMap.read_local_model_cost_map_bytes() != body:
         fail(f"litellm/model_prices_and_context_window_backup.json is not {path}")
-    loader = native.NativeModelCostMap.bundled(
-        min_model_count=constants.MODEL_COST_MAP_MIN_MODEL_COUNT,
-        max_shrink_ratio=constants.MODEL_COST_MAP_MAX_SHRINK_RATIO,
-    )
     installed = loader.install(body, None)
     if isinstance(installed, native.NativeRejected):
-        fail(f"litellm refuses {path} as a cost map: {installed.reason}")
+        fail(f"litellm refuses {path} as a cost map, at its floor of {floor} models: {installed.reason}")
         return f"litellm refuses {path}"
     fetched, released = model_count(native, path, fail), model_count(native, release, fail)
-    if fetched < constants.MODEL_COST_MAP_MAX_SHRINK_RATIO * released:
+    if fetched < ratio * released:
         fail(
-            f"{path} holds {fetched} models, fewer than {constants.MODEL_COST_MAP_MAX_SHRINK_RATIO} times "
+            f"{path} holds {fetched} models, fewer than {ratio} times "
             f"the {released} of the map litellm's release carries, which litellm refuses from a fetch"
         )
     return f"litellm serves the cost map fetched at the build, compiled in: {fetched} models, the release's {released}"
