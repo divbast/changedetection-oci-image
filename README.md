@@ -737,8 +737,8 @@ each against made-up files and see each way it can fail fail.
 Three workflows, each a short caller of divbast/ci's reusable workflow of
 the same purpose, at one pinned release of it:
 
-- `build.yml` calls `app-check.yml` on every push to `main`, pull
-  request, daily slot and button run: lint, the image built for amd64
+- `build.yml` calls `app-check.yml` on every pull request, merge queue
+  run, daily slot and button run: lint, the image built for amd64
   and arm64 once every image it builds from is verified, the acceptance
   suite against each under Docker and rootless Podman, and the scan. Its
   `required` job is the one check `main`'s ruleset requires. From the
@@ -783,9 +783,12 @@ publish itself:
   with no wait, since divbast publishes them;
 - the tools in `mise.toml`.
 
-It merges its own pull requests once every check passes, while the
-repository variable `CHANGEDETECTION_AUTOMERGE` is `enabled`; any other
-value stops merging from the next run:
+Each green update joins the merge queue of `main`, which tests it on top of
+`main` and merges it with a squash, while the repository variable
+`CHANGEDETECTION_AUTOMERGE` is `enabled`; any other value stops queueing
+from the next run. Renovate rebases an open update only when it conflicts
+with `main`, and a pull request that fails in the queue is marked red until
+its next commit:
 
     gh variable set CHANGEDETECTION_AUTOMERGE --body disabled
 

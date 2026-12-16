@@ -122,9 +122,12 @@ the same machine.
 - **Renovate is the update path.** It runs every morning, after every
   merge to main and whenever CI finishes on one of its branches, from
   `.github/workflows/renovate.yml`, which calls divbast/ci's
-  `renovate.yml`. It merges its own pull requests once every check passes
-  while the repository variable `CHANGEDETECTION_AUTOMERGE` is `enabled`;
-  any other value stops merging from the next run. A major of
+  `renovate.yml`. Each green update joins main's merge queue, which tests
+  it on top of main and merges it with a squash, while the repository
+  variable `CHANGEDETECTION_AUTOMERGE` is `enabled`; any other value stops
+  queueing from the next run. Renovate rebases an open update only when it
+  conflicts with main, and a PR that fails in the queue is marked red until
+  its next commit. A major of
   `dhi.io/node` waits for approval on the Dependency Dashboard, by
   `renovate.json`'s own rule, as the template's Node layer's does
 - **DHI's Debian packages are locked.** `apt.toml` names, as roots, what
