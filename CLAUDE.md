@@ -168,10 +168,11 @@ the same machine.
 - **`python/sources.toml`** holds, each key required:
   - `requirements`: upstream's `requirements.txt`, by https URL at
     `${CHANGEDETECTION_COMMIT}`;
-  - `extra`, `leave_out` and `drop`, empty now, each entry with its
-    reason. A `leave_out` upstream no longer names, a `drop` nothing
-    requires any more, and a `drop` the project names itself each fail
-    the command;
+  - `extra`, `leave_out` and `drop`, each entry with its reason; only
+    `drop` has one: changedetection-io, which the skins require, as
+    upstream's requirements.txt leaves the app out of the resolution. A
+    `leave_out` upstream no longer names, a `drop` nothing requires any
+    more, and a `drop` the project names itself each fail the command;
   - `build`: what the group `build` needs beyond what the builds ask
     for, each with its reason: ninja, which meson-python and
     scikit-build run as a program; pycparser, for cffi, built first;

@@ -23,6 +23,9 @@ conflicts = [[
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P3D"
 
+[manifest]
+overrides = [{ name = "changedetection-io", marker = "sys_platform == 'never'" }]
+
 [[package]]
 name = "aenum"
 version = "2.2.6"
@@ -354,6 +357,24 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/52/86/2976131c639aead931c5bee5aba67e4b09fbeb8018b6f282f70803f923a7/cffi-2.1.1-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:363e05fa78e15116c3c32c210ee36884fd6b9afa6d440e47112c3bd511d64cb6", size = 223835, upload-time = "2026-08-03T21:21:07.539Z" },
     { url = "https://files.pythonhosted.org/packages/ac/0c/33a7aeab2f9c76918c52e084beb39c570db3588133412929e8ec06fab90b/cffi-2.1.1-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:770de9db11e84213beec501cfcaa013b019820ca881e03344dea5844f7876d94", size = 226705, upload-time = "2026-08-03T21:21:08.774Z" },
     { url = "https://files.pythonhosted.org/packages/e3/26/2cde30fdde421130bfc18f70395731a6e6b2053c6a1978a5258ff04e72fa/cffi-2.1.1-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:7da0c5eff80f0197f3b3d1232ec5a682a9325f4ae9016a78f5f5ca35f9ced1f5", size = 225539, upload-time = "2026-08-03T21:21:09.911Z" },
+]
+
+[[package]]
+name = "changedetection-io-skin-bookstyle"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/d3/c9cf6cbbe433c6bdc42a6d9868928526d29eee8dd958f8aff32e571d2128/changedetection_io_skin_bookstyle-0.1.2.tar.gz", hash = "sha256:59cefbedc8876cf522cca85cb0f6a5574013d424713598264e66a6c1e53485dc", size = 611527, upload-time = "2026-12-10T21:36:23.376Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/66/9fcb26cdb72e700d28f0cbdcc3248ed7d29660e4973a8cddded6972d1024/changedetection_io_skin_bookstyle-0.1.2-py3-none-any.whl", hash = "sha256:957716f187b2755a564481803fe26f543fa2ea80f211bd10dbf3adff6714a1fc", size = 619086, upload-time = "2026-12-10T21:36:22.109Z" },
+]
+
+[[package]]
+name = "changedetection-io-skin-catppuccin"
+version = "0.1.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/d4/4100efff6d3404ef448f7695900ae8a11b91950bccb0298ed78803695bd3/changedetection_io_skin_catppuccin-0.1.4.tar.gz", hash = "sha256:587f19a7e55f8b2d5e478cf6d42fe15b414fac3938bc88e1d1d3845e8b8cefa0", size = 398193, upload-time = "2026-12-11T10:16:59.716Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/91/c8/3a87f87f102c10efff93742bce9675576ad8f1d1073062b15e5436287f22/changedetection_io_skin_catppuccin-0.1.4-py3-none-any.whl", hash = "sha256:5a1f7d73672b76dc9a7af4b066a3d9b3871aaf70223c7bf94b8ddf25e30a83e0", size = 393771, upload-time = "2026-12-11T10:16:58.421Z" },
 ]
 
 [[package]]
@@ -1053,6 +1074,8 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "blinker" },
     { name = "brotli" },
+    { name = "changedetection-io-skin-bookstyle" },
+    { name = "changedetection-io-skin-catppuccin" },
     { name = "chardet" },
     { name = "cryptography" },
     { name = "defusedxml" },
@@ -1082,10 +1105,10 @@ dependencies = [
     { name = "loguru" },
     { name = "lxml" },
     { name = "mcp-types" },
+    { name = "meteorjson" },
     { name = "openapi-core", extra = ["flask"] },
     { name = "opencv-python-headless" },
     { name = "openpyxl" },
-    { name = "orjson" },
     { name = "paho-mqtt" },
     { name = "panzi-json-logic" },
     { name = "pluggy" },
@@ -1103,6 +1126,7 @@ dependencies = [
     { name = "python-engineio" },
     { name = "python-socketio" },
     { name = "pytz" },
+    { name = "pyyaml" },
     { name = "rank-bm25" },
     { name = "rapidfuzz" },
     { name = "referencing" },
@@ -1162,6 +1186,8 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = "<=4.15.0,>=4.15.0" },
     { name = "blinker" },
     { name = "brotli", specifier = ">=1.2.1,<2" },
+    { name = "changedetection-io-skin-bookstyle", specifier = ">=0.1.2" },
+    { name = "changedetection-io-skin-catppuccin", specifier = ">=0.1.4" },
     { name = "chardet", specifier = ">=7.7.0" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "defusedxml" },
@@ -1194,10 +1220,10 @@ requires-dist = [
     { name = "loguru" },
     { name = "lxml", specifier = "!=5.2.0,!=5.2.1,>=6.1.3,<7" },
     { name = "mcp-types", specifier = ">=2.3.0,<3.0" },
+    { name = "meteorjson", specifier = ">=3.13,<4" },
     { name = "openapi-core", extras = ["flask"], specifier = "~=0.23" },
     { name = "opencv-python-headless", specifier = ">=4.8.0.76" },
     { name = "openpyxl" },
-    { name = "orjson", specifier = "~=3.13" },
     { name = "paho-mqtt", specifier = "!=2.0.*" },
     { name = "panzi-json-logic" },
     { name = "pluggy", specifier = "~=1.7" },
@@ -1215,6 +1241,7 @@ requires-dist = [
     { name = "python-engineio", specifier = ">=4.15.1,<5" },
     { name = "python-socketio", specifier = ">=5.18.1,<6" },
     { name = "pytz" },
+    { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "rapidfuzz" },
     { name = "referencing", specifier = "==0.37.0" },
@@ -1705,6 +1732,20 @@ wheels = [
 ]
 
 [[package]]
+name = "meteorjson"
+version = "3.13.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/6b/5f/a1672c32245cba237bbd77c2fafbb07ca50fd5330c1268c694259ddbc947/meteorjson-3.13.0.tar.gz", hash = "sha256:0e88f4df859e88580cda521e9c84a22260f35cddd94fe9be91b2938e6ba35cdd", size = 3422034, upload-time = "2026-12-09T17:06:32.054Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/81/e7/5dc356e7e92ef7543d6e950ed6d3ce3759f7db0eb84159fd5e38808f2373/meteorjson-3.13.0-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:44f1fc8863935739ede2acb75939872abb5a2859eadcfaae64aa0759b5a74169", size = 128935, upload-time = "2026-12-09T17:06:19.813Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/0c/2217dd958e76adda140fe9957a77912530af1c34090a08bb423022cb0ab6/meteorjson-3.13.0-cp315-cp315-manylinux_2_28_i686.whl", hash = "sha256:1ea58bb77d9cfe017a340919be2e650e52fd67469b95702674c2816eacbb77a5", size = 131305, upload-time = "2026-12-09T17:06:21.314Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/70/4a2b036a8ff0f6ca82f7b2fa1649d63f1933a7d0b6889bad89403a6e907d/meteorjson-3.13.0-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:b93192780113587c9cfc1be12ffbf2461330d95d8e8ad5db5a36707463af660a", size = 132223, upload-time = "2026-12-09T17:06:22.637Z" },
+    { url = "https://files.pythonhosted.org/packages/08/da/0550d204757a87ad72f99abee77f2bf2f7f930fff42d3aa8042e55fa3cb9/meteorjson-3.13.0-cp315-cp315-manylinux_2_35_armv7l.whl", hash = "sha256:10d93bfaa1a90ecde0b2e8c857dbe6f66b6a347cefc78c82b14c779d8cfd05ee", size = 109693, upload-time = "2026-12-09T17:06:23.927Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/44/63bf7bc1a23f1737f362e06be414cab93008d17675c7387fa765a230de63/meteorjson-3.13.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:b472c25ef9d8362ad22b2da5575c0e70aec2f2c4b8ab82cef146e2d9bd180bd3", size = 135212, upload-time = "2026-12-09T17:06:25.236Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/e0/f6f7dfe00a8112876b2236c1efebaeac330ad989fba74a5d1940f4e193f4/meteorjson-3.13.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:26126f2938f5b6ece26eaa1c59da24b63a720152c121e6cab63cad076da03830", size = 130070, upload-time = "2026-12-09T17:06:26.535Z" },
+]
+
+[[package]]
 name = "mf2py"
 version = "2.0.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1954,20 +1995,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/4c/ca/bfac8bc689799bcca4157e0e0ced07e70ce125193fc2e166d2e685b7e2fe/ordered-set-4.1.0.tar.gz", hash = "sha256:694a8e44c87657c59292ede72891eb91d34131f6531463aab3009191c77364a8", size = 12826, upload-time = "2022-01-26T14:38:56.6Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/33/55/af02708f230eb77084a299d7b08175cff006dea4f2721074b92cdb0296c0/ordered_set-4.1.0-py3-none-any.whl", hash = "sha256:046e1132c71fcf3330438a539928932caf51ddbc582496833e23de611de14562", size = 7634, upload-time = "2022-01-26T14:38:48.677Z" },
-]
-
-[[package]]
-name = "orjson"
-version = "3.13.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f2/72/380b97dc45bd162d23afe5194721ef678d9eac7cfaa549fe2873f7f0a518/orjson-3.13.0.tar.gz", hash = "sha256:d1de5eb04485110c5da4c657e49168995d55e076b1ce60f1a042e254f4186c4f", size = 2732604, upload-time = "2026-10-07T14:09:25.719Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/20/68/011bb98fa7da7b430b363db1bb7ef9160c438fc5c43e7468fb593c220037/orjson-3.13.0-cp315-cp315-manylinux_2_39_aarch64.whl", hash = "sha256:8c2ac5c09b017c484df1b4c68b2cf250b4e8ba08204cb58e7cd6cbbc71a9c902", size = 129222, upload-time = "2026-10-07T14:09:12.542Z" },
-    { url = "https://files.pythonhosted.org/packages/86/7f/d96fa2aedaaec14c095ea9cd48d2158fdf33c0f4fd6e7a598d899d536b03/orjson-3.13.0-cp315-cp315-manylinux_2_39_armv7l.whl", hash = "sha256:51d11525bc3ca736fa97ce4e4c7da9999cc00bf261522bede43b4e7531bd7965", size = 113152, upload-time = "2026-10-07T14:09:14.059Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/2d/ee77aa685c54bd920a1f0e2936986b46269adb0d72bf5098c2c694dbeb36/orjson-3.13.0-cp315-cp315-manylinux_2_39_i686.whl", hash = "sha256:ac81530647c3423107cf61c3481e91f57134e9ddfb6ef83f5150ccbdcbc3a3ee", size = 130749, upload-time = "2026-10-07T14:09:15.835Z" },
-    { url = "https://files.pythonhosted.org/packages/48/eb/3411fbfdad61b3f3af22343b5af7ed5c8a1679e35f442e8f1b229b33040e/orjson-3.13.0-cp315-cp315-manylinux_2_39_x86_64.whl", hash = "sha256:0526a3456db67b264c6d661b5f090077f326b6cd074d0ef53a72763595dec5d7", size = 130471, upload-time = "2026-10-07T14:09:17.463Z" },
-    { url = "https://files.pythonhosted.org/packages/87/71/abdc2b8c70b8d85a6cb22f404da0f52d7d712f9d49cda039a0cb1adcb973/orjson-3.13.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:dd61e64802d51d1e4f16531c64536354fc3bc67932dc0cff254044f72bf0f187", size = 134793, upload-time = "2026-10-07T14:09:19.084Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/2e/1c13552d8b0241083116de02b2f284ee38501ef06ebfb79893f741538168/orjson-3.13.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:c5e3ccaac3106e8fa6e2f2f6962449d7c757d7b067e41b395a19d6f0d6cec892", size = 126711, upload-time = "2026-10-07T14:09:20.645Z" },
 ]
 
 [[package]]

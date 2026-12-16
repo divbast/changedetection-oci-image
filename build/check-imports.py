@@ -67,10 +67,10 @@ COMPILED = {
     "litellm": ["litellm.rust_bridge._native"],
     "lxml": ["lxml.etree", "lxml.objectify"],
     "markupsafe": ["markupsafe._speedups"],
+    "meteorjson": ["meteorjson.meteorjson"],
     "multidict": ["multidict._multidict"],
     "numpy": ["numpy._core._multiarray_umath"],
     "opencv-python-headless": ["cv2:imdecode"],
-    "orjson": ["orjson.orjson"],
     "pillow": ["PIL._imaging"],
     "propcache": ["propcache._helpers_c"],
     "psutil": ["psutil._psutil_linux"],
@@ -93,7 +93,7 @@ WHEELS = {"tiktoken": ["tiktoken._tiktoken"]}
 
 # What changedetection.io imports beside the compiled modules above, which
 # must load.
-IMPORTS = ["litellm", "gevent", "jq", "orjson", "rapidfuzz", "lxml", "cryptography", "playwright", "cv2"]
+IMPORTS = ["litellm", "gevent", "jq", "meteorjson", "rapidfuzz", "lxml", "cryptography", "playwright", "cv2"]
 
 # The OpenCV modules the build asks for: core, imgproc and imgcodecs,
 # which changedetection.io calls; features, without which the Python
