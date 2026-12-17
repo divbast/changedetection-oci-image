@@ -92,6 +92,8 @@ wheels = []
 type release struct {
 	name, version, file string
 	data                []byte
+	// metadata is a wheel's METADATA, which PyPI serves beside it
+	metadata string
 }
 
 // wheelFile is a wheel of name at version, tagged tags, requiring each of
@@ -124,7 +126,7 @@ func wheelFile(t *testing.T, name, version, tags string, requires ...string) rel
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return release{name: name, version: version, file: file + "-" + version + "-" + tags + ".whl", data: buf.Bytes()}
+	return release{name: name, version: version, file: file + "-" + version + "-" + tags + ".whl", data: buf.Bytes(), metadata: meta.String()}
 }
 
 // sdistFile is a source release of name at version whose pyproject.toml
@@ -215,9 +217,14 @@ func (s *server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"urls": urls})
 	case strings.HasPrefix(p, "/files/"):
-		f, ok := s.files[strings.TrimPrefix(p, "/files/")]
+		name, metadata := strings.CutSuffix(strings.TrimPrefix(p, "/files/"), ".metadata")
+		f, ok := s.files[name]
 		if !ok {
 			http.NotFound(w, r)
+			return
+		}
+		if metadata {
+			_, _ = w.Write([]byte(f.metadata))
 			return
 		}
 		_, _ = w.Write(f.data)
@@ -259,7 +266,7 @@ func fixture(t *testing.T, sourcesToml string) (up *pins.Upstream, dir string, s
 		sdistFile(t, "jq", "1.13.0", "cython==3.2.3", "setuptools>=43"),
 		wheelFile(t, "frozen", "1.8.0", "py3-none-any"),
 		sdistFile(t, "frozen", "1.8.0", "setuptools>=47"),
-		wheelFile(t, "reader", "1.0", "py3-none-any", "nose>=1"),
+		wheelFile(t, "reader", "1.0", "py3-none-any", "nose>=1", "pyee<14,>=13"),
 		wheelFile(t, "nose", "1.3.7", "py3-none-any"),
 		wheelFile(t, "opencv-python-headless", "4.13.0.92", "py3-none-any"),
 		wheelFile(t, "pyee", "13.0.1", "py3-none-any"),
@@ -377,6 +384,11 @@ func TestGenerateAndCheck(t *testing.T) {
 	// build's and Playwright's
 	if !strings.Contains(bounds, "\"matchDepNames\": [\n        \"cython\",\n        \"setuptools\"\n      ],\n      \"enabled\": false") {
 		t.Errorf("renovate-bounds.json does not leave cython and setuptools, held twice, to lock file maintenance alone:\n%s", bounds)
+	}
+	// reader asks for pyee below 14, so Renovate proposes no pyee uv
+	// could not lock beside it
+	if !strings.Contains(bounds, "\"matchPackageNames\": [\n        \"pyee\"\n      ],\n      \"allowedVersions\": \"<14\"") {
+		t.Errorf("renovate-bounds.json does not hold pyee to reader's <14:\n%s", bounds)
 	}
 	if ty := read(t, dir, "ty.toml"); !strings.Contains(ty, `python-version = "3.15"`) {
 		t.Errorf("ty.toml = %q; want python-version 3.15", ty)

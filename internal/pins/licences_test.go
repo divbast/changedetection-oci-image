@@ -4,6 +4,7 @@
 package pins
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -15,13 +16,16 @@ func TestParseMetadata(t *testing.T) {
 	t.Parallel()
 	text := "Metadata-Version: 2.1\nName: Flask-RESTful\nVersion: 0.3.10\nLicense: \n        BSD\n        Copyright the authors\n" +
 		"Classifier: Topic :: Internet\nClassifier: License :: Public Domain\nClassifier: License :: OSI Approved :: BSD License\n" +
-		"License-Expression: \n\nLicense-Expression: MIT\n"
+		"Requires-Dist: aniso8601>=0.82\nRequires-Dist: six>=1.3.0\nLicense-Expression: \n\nLicense-Expression: MIT\nRequires-Dist: pytz\n"
 	m, err := ParseMetadata([]byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Metadata{Name: "Flask-RESTful", Declared: "License: BSD; Classifiers: OSI Approved :: BSD License, Public Domain"}
-	if m != want {
+	want := Metadata{
+		Name: "Flask-RESTful", Declared: "License: BSD; Classifiers: OSI Approved :: BSD License, Public Domain",
+		Requires: []string{"aniso8601>=0.82", "six>=1.3.0"},
+	}
+	if !reflect.DeepEqual(m, want) {
 		t.Errorf("ParseMetadata() = %+v; want %+v, an empty License-Expression and nothing after the headers read as none", m, want)
 	}
 	if _, err = ParseMetadata([]byte("Version: 1\n")); err == nil {

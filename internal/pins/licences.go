@@ -31,6 +31,8 @@ type Metadata struct {
 	// Declared is what it says of its licence without one, as
 	// check-licences.py's declared() writes it
 	Declared string
+	// Requires are its Requires-Dist entries, in order
+	Requires []string
 }
 
 // ParseMetadata reads core metadata's headers as Python's email parser,
@@ -76,6 +78,8 @@ func ParseMetadata(text []byte) (Metadata, error) {
 			if licence == nil {
 				licence = &f.value
 			}
+		case "requires-dist":
+			m.Requires = append(m.Requires, f.value)
 		case "classifier":
 			if strings.HasPrefix(f.value, "License ::") {
 				classifiers = append(classifiers, strings.TrimPrefix(f.value, "License :: "))

@@ -302,6 +302,18 @@ the same machine.
   Playwright's and the DHI Python's, runs `go run ./cmd/divbast-pins`,
   with golang and uv installed, since a package that moves can change
   the licences label, `PYTHON_FROM_SOURCE` and a group alone
+- **The locked releases bound Renovate too.** Renovate's pep621 manager
+  reads only `pyproject.toml`'s range, and its update of one package runs
+  `uv lock --upgrade-package <name>==<version>`, which fails when a
+  locked release forbids that version (inscriptis 2.7.7's `lxml<6.2.0`).
+  So the command reads the Requires-Dist of every release `uv.lock`
+  holds, from its wheel's metadata, or PyPI's JSON API for one with no
+  wheel there, judged as pip check judges it, with the extras the lock
+  asks, and writes into `python/renovate-bounds.json`, for each package
+  they cap, an `allowedVersions` of every clause but `>` and `>=`
+  (`Caps`). A marker it cannot judge counts, since a cap too many only
+  leaves a release to lock file maintenance, which moves the packages
+  together and writes the bounds again
 
 ## Where the shared parts live
 

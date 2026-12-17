@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestParseRequiresDist(t *testing.T) {
 func TestWriteBounds(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	if err := WriteBounds(&b, []TagBound{{DepName: "microsoft/playwright-python", Package: "playwright", Spec: "~=1.56.0", Allowed: `/^v?1\.56\.[0-9]+$/`}}, nil); err != nil {
+	if err := WriteBounds(&b, []TagBound{{DepName: "microsoft/playwright-python", Package: "playwright", Spec: "~=1.56.0", Allowed: `/^v?1\.56\.[0-9]+$/`}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := `{
@@ -98,7 +99,7 @@ func TestTagPattern(t *testing.T) {
 func TestWriteBoundsTwice(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	if err := WriteBounds(&b, nil, []string{"setuptools", "cython"}); err != nil {
+	if err := WriteBounds(&b, nil, []string{"setuptools", "cython"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -114,5 +115,29 @@ func TestWriteBoundsTwice(t *testing.T) {
 	if fmt.Sprint(r["matchManagers"]) != "[pep621]" || fmt.Sprint(r["matchDepTypes"]) != "[dependency-groups]" ||
 		fmt.Sprint(r["matchDepNames"]) != "[cython setuptools]" || r["enabled"] != false || r["allowedVersions"] != nil {
 		t.Errorf("WriteBounds() rule = %v", r)
+	}
+}
+
+// TestCaps keeps what can forbid a newer release, from the entries whose
+// marker holds for the image, with the extras the lock asks, and joins
+// what each release asks of one package.
+func TestCaps(t *testing.T) {
+	t.Parallel()
+	askers := []Asker{
+		{Name: "inscriptis", Version: "2.7.7", Requires: []string{"lxml<6.2.0,>=5.4.0", "requests>=2.32.2"}},
+		{Name: "other", Version: "1.0", Extras: []string{"fast"}, Requires: []string{
+			"lxml!=6.1.4", `lxml<5; python_version < "3.10"`, `orjson<4; extra == "fast"`, `ujson<6; extra == "slow"`,
+		}},
+	}
+	got, err := Caps(askers, DistEnvs("3.15.2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Cap{
+		"lxml":   {Spec: "!=6.1.4,<6.2.0", By: []string{"inscriptis 2.7.7 asks for <6.2.0", "other 1.0 asks for !=6.1.4"}},
+		"orjson": {Spec: "<4", By: []string{"other 1.0 asks for <4"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Caps() = %+v; want %+v", got, want)
 	}
 }
