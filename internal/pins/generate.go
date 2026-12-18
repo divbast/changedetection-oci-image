@@ -410,6 +410,7 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		table = nil
+		notes = append(notes, fmt.Sprintf("there is no %s, so no package's metadata is read, and %s holds no caps from the locked packages", LicencesPath, BoundsPath))
 	case err != nil:
 		return nil, nil, err
 	default:

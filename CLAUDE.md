@@ -315,7 +315,12 @@ the same machine.
   out, since Renovate refuses the whole configuration for one. A marker
   the command cannot judge counts, since a cap too many only leaves a
   release to lock file maintenance, which moves the packages together
-  and writes the bounds again
+  and writes the bounds again. Only the app's packages are read, not the
+  build groups', so a build backend that caps one of `pyproject.toml`'s
+  packages is not covered: that package's pull request fails its
+  artifacts, and lock file maintenance still moves the two together.
+  With no `build/licences.json` there is no metadata to read, and the
+  command says that it wrote no caps
 
 ## Where the shared parts live
 

@@ -128,7 +128,7 @@ func TestCaps(t *testing.T) {
 		{Name: "inscriptis", Version: "2.7.7", Requires: []string{"lxml<6.2.0,>=5.4.0", "requests>=2.32.2"}},
 		{Name: "other", Version: "1.0", Extras: []string{"fast"}, Requires: []string{
 			"lxml!=6.1.4,<6.2", `lxml<5; python_version < "3.10"`, `orjson<4; extra == "fast"`, `ujson<6; extra == "slow"`,
-			"anyio~=4", "idna<4+local", "six===1.0",
+			"anyio~=4", "idna<4+local", "six===1.0", "lxml!=7.0rc1.*", "lxml==7.0.post1.*",
 		}},
 	}
 	got, err := Caps(askers, DistEnvs("3.15.2"))

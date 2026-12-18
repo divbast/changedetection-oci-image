@@ -165,21 +165,25 @@ func Caps(askers []Asker, envs []MarkerEnv) (map[string]Cap, error) {
 // capClause reports whether c is a clause that can forbid a newer
 // release and that Renovate's allowedVersions reads as a PEP 440 range:
 // <, <=, !=, == or ~= with a version parseVersion reads, ~= with two
-// numbers or more, and == or != with a .* after it or not. Renovate
-// refuses the whole configuration for a range it cannot read, so anything
-// else is left out, and the package goes uncapped.
+// numbers or more, and == or != with a .* after a release number, or
+// with none. Renovate refuses the whole configuration for a range it
+// cannot read, so anything else is left out, and the package goes
+// uncapped.
 func capClause(c string) bool {
 	m := clause.FindStringSubmatch(c)
 	if len(m) != 3 || !slices.Contains([]string{"<", "<=", "!=", "==", "~="}, m[1]) {
 		return false
 	}
 	v := m[2]
-	if m[1] == "==" || m[1] == "!=" {
-		v = strings.TrimSuffix(v, ".*")
+	if prefix, wild := strings.CutSuffix(v, ".*"); wild && (m[1] == "==" || m[1] == "!=") && releaseOnly.MatchString(prefix) {
+		v = prefix
 	}
 	_, err := parseVersion(v)
 	return err == nil && (m[1] != "~=" || strings.Contains(v, "."))
 }
+
+// releaseOnly is a release number alone, which a .* may follow.
+var releaseOnly = regexp.MustCompile(`^\d+(\.\d+)*$`)
 
 // sameClause reports whether a and b, each one capClause takes, are one
 // clause, as <5 and <5.0 are. A .* compares as written: ==1.* is not
