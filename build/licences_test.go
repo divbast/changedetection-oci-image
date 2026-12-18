@@ -173,8 +173,8 @@ func TestCheckLicencesFails(t *testing.T) {
 		}, []string{"old-pkg's metadata now says 'License: GPL; Classifiers: OSI Approved :: BSD License'"}},
 		{"python-gone", func(f *fixture) { delete(f.dists, "old_pkg") }, []string{"names old-pkg, which the image no longer ships"}},
 		{"python-now-declares", func(f *fixture) {
-			f.dists["old_pkg"] += "License-Expression: BSD-3-Clause\n"
-		}, []string{"old-pkg now declares License-Expression: BSD-3-Clause"}},
+			f.dists["old_pkg"] += "License-Expression: BSD-2-Clause\n"
+		}, []string{"old-pkg now declares License-Expression: BSD-2-Clause"}},
 		{"python-bad-expression", func(f *fixture) {
 			f.dists["modern"] = strings.Replace(f.dists["modern"], "MIT OR Apache-2.0", "MIT OR / Apache-2.0", 1)
 		}, []string{"modern's License-Expression", "no part of an SPDX expression"}},
