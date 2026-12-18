@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -404,16 +405,18 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 		return nil, nil, err
 	}
 	notes = slices.Clone(p.Notes)
+	var askers []Asker
 	table, err := root.ReadFile(LicencesPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		table = nil
+		notes = append(notes, fmt.Sprintf("there is no %s, so no package's metadata is read, and %s holds no caps from the locked packages", LicencesPath, BoundsPath))
 	case err != nil:
 		return nil, nil, err
 	default:
 		var label string
 		var licenceNotes []string
-		if table, label, licenceNotes, err = p.licences(ctx, up, table, runtime, fromSource); err != nil {
+		if table, label, licenceNotes, askers, err = p.licences(ctx, up, table, runtime, fromSource); err != nil {
 			return nil, nil, err
 		}
 		notes = append(notes, licenceNotes...)
@@ -425,8 +428,31 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 	if err != nil {
 		return nil, nil, err
 	}
+	extras, err := LockExtras(lock)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range askers {
+		askers[i].Extras = extras[askers[i].Name]
+	}
+	caps, err := Caps(askers, DistEnvs(p.Args.PythonFullVersion))
+	if err != nil {
+		return nil, nil, err
+	}
+	// Renovate's pep621 manager proposes updates of pyproject.toml's own
+	// requirements alone
+	direct := map[string]bool{}
+	for _, r := range slices.Concat(p.Project.Dependencies, p.Project.Build) {
+		direct[Normalize(requirementName(r))] = true
+	}
+	for _, g := range alone {
+		for _, r := range g.Requires {
+			direct[Normalize(requirementName(r))] = true
+		}
+	}
+	maps.DeleteFunc(caps, func(n string, _ Cap) bool { return !direct[n] })
 	var bounds bytes.Buffer
-	if boundsErr := WriteBounds(&bounds, []TagBound{tags}, p.twice(alone)); boundsErr != nil {
+	if boundsErr := WriteBounds(&bounds, []TagBound{tags}, p.twice(alone), caps); boundsErr != nil {
 		return nil, nil, boundsErr
 	}
 	files = map[string][]byte{
@@ -619,13 +645,14 @@ func Compiled(ctx context.Context, up *Upstream, runtime []Locked) (map[string]b
 
 // licences returns build/licences.json, the label and notes, as Licences
 // writes them, from the metadata of each package of runtime and
-// Playwright's, and the crates each of fromSource compiles in.
-func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime, fromSource []Locked) (out []byte, label string, notes []string, err error) {
+// Playwright's, and the crates each of fromSource compiles in; and each
+// package of runtime as an Asker, with the Requires-Dist of that metadata.
+func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime, fromSource []Locked) (out []byte, label string, notes []string, askers []Asker, err error) {
 	sdists := make([]Sdist, len(fromSource))
 	errs := make([]error, len(fromSource))
 	each(len(fromSource), func(i int) { sdists[i], errs[i] = ReadSdist(ctx, up, *fromSource[i].Sdist) })
 	if sdistErr := errors.Join(errs...); sdistErr != nil {
-		return nil, "", nil, sdistErr
+		return nil, "", nil, nil, sdistErr
 	}
 	bySdist := map[string]Sdist{}
 	for i, l := range fromSource {
@@ -652,18 +679,22 @@ func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime
 		}
 	})
 	if metaErr := errors.Join(errs...); metaErr != nil {
-		return nil, "", nil, metaErr
+		return nil, "", nil, nil, metaErr
 	}
 	metas = append(metas, ProjectMetadata(playwrightName, p.Playwright.Text))
 	var crates []Crate
 	for i, l := range fromSource {
 		shipped, crateErr := ShippedCrates(ctx, up, l.Name, sdists[i])
 		if crateErr != nil {
-			return nil, "", nil, crateErr
+			return nil, "", nil, nil, crateErr
 		}
 		crates = append(crates, shipped...)
 	}
-	return Licences(table, metas, crates)
+	for i, l := range runtime {
+		askers = append(askers, Asker{Name: l.Name, Version: l.Version, Requires: metas[i].Requires})
+	}
+	out, label, notes, err = Licences(table, metas, crates)
+	return out, label, notes, askers, err
 }
 
 // each runs f for 0 to n-1, fetchers at once.

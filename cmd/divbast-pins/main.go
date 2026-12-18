@@ -65,7 +65,10 @@
 //     from its source release's Cargo.lock and each crate's Cargo.toml on
 //     crates.io, as build/check-licences.py computes it;
 //   - python/renovate-bounds.json: a Renovate preset holding
-//     playwright-python's tags to the range upstream's Dockerfile asks;
+//     playwright-python's tags to the range upstream's Dockerfile asks,
+//     and each of pyproject.toml's packages to what the Requires-Dist of
+//     the app's locked packages asks of it, so Renovate proposes no
+//     release uv cannot lock;
 //   - ty.toml's python-version and ruff.toml's target-version, the
 //     Containerfile's Python.
 //

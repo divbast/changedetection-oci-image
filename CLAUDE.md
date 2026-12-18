@@ -302,6 +302,25 @@ the same machine.
   Playwright's and the DHI Python's, runs `go run ./cmd/divbast-pins`,
   with golang and uv installed, since a package that moves can change
   the licences label, `PYTHON_FROM_SOURCE` and a group alone
+- **The locked releases bound Renovate too.** Renovate's pep621 manager
+  reads only `pyproject.toml`'s range, and its update of one package runs
+  `uv lock --upgrade-package <name>==<version>`, which fails when a
+  locked release forbids that version (inscriptis 2.7.7's `lxml<6.2.0`).
+  So the command reads the Requires-Dist in the metadata `Licences`
+  reads of each package of the app's set, judged as pip check judges it,
+  with the extras the lock asks, and writes into
+  `python/renovate-bounds.json`, for each of `pyproject.toml`'s packages
+  they cap, an `allowedVersions` of their `<`, `<=`, `!=`, `==` and `~=`
+  clauses (`Caps`). A clause Renovate might not read as PEP 440 is left
+  out, since Renovate refuses the whole configuration for one. A marker
+  the command cannot judge counts, since a cap too many only leaves a
+  release to lock file maintenance, which moves the packages together
+  and writes the bounds again. Only the app's packages are read, not the
+  build groups', so a build backend that caps one of `pyproject.toml`'s
+  packages is not covered: that package's pull request fails its
+  artifacts, and lock file maintenance still moves the two together.
+  With no `build/licences.json` there is no metadata to read, and the
+  command says that it wrote no caps
 
 ## Where the shared parts live
 
