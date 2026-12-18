@@ -95,8 +95,11 @@ python-lint:
 
 # Every Go gate but the tests, in both modules, and the two modules in step.
 # ci-checkout-copy is ci's gate, which this copy of go-lint keeps: it fails
-# unless cmd/divbast-ci-checkout/main.go is ci's, byte for byte.
-go-lint: ci-checkout-copy
+# unless cmd/divbast-ci-checkout/main.go is ci's, byte for byte. It is run
+# from the body, not named as a dependency, which just resolves before
+# .ci's recipes exist and so would break `just setup` in a fresh clone.
+go-lint:
+    {{ just_executable() }} ci-checkout-copy
     go run ./cmd/modsync -check
     go build ./...
     go vet ./...
