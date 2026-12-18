@@ -119,14 +119,16 @@ func TestWriteBoundsTwice(t *testing.T) {
 }
 
 // TestCaps keeps what can forbid a newer release, from the entries whose
-// marker holds for the image, with the extras the lock asks, and joins
-// what each release asks of one package.
+// marker holds for the image, with the extras the lock asks; joins what
+// each release asks of one package, an equal clause once; and leaves out
+// a clause Renovate might not read, which would fail its whole run.
 func TestCaps(t *testing.T) {
 	t.Parallel()
 	askers := []Asker{
 		{Name: "inscriptis", Version: "2.7.7", Requires: []string{"lxml<6.2.0,>=5.4.0", "requests>=2.32.2"}},
 		{Name: "other", Version: "1.0", Extras: []string{"fast"}, Requires: []string{
-			"lxml!=6.1.4", `lxml<5; python_version < "3.10"`, `orjson<4; extra == "fast"`, `ujson<6; extra == "slow"`,
+			"lxml!=6.1.4,<6.2", `lxml<5; python_version < "3.10"`, `orjson<4; extra == "fast"`, `ujson<6; extra == "slow"`,
+			"anyio~=4", "idna<4+local", "six===1.0",
 		}},
 	}
 	got, err := Caps(askers, DistEnvs("3.15.2"))
@@ -134,7 +136,7 @@ func TestCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]Cap{
-		"lxml":   {Spec: "!=6.1.4,<6.2.0", By: []string{"inscriptis 2.7.7 asks for <6.2.0", "other 1.0 asks for !=6.1.4"}},
+		"lxml":   {Spec: "!=6.1.4,<6.2.0", By: []string{"inscriptis 2.7.7 asks for <6.2.0", "other 1.0 asks for !=6.1.4,<6.2"}},
 		"orjson": {Spec: "<4", By: []string{"other 1.0 asks for <4"}},
 	}
 	if !reflect.DeepEqual(got, want) {

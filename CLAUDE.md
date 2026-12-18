@@ -306,14 +306,16 @@ the same machine.
   reads only `pyproject.toml`'s range, and its update of one package runs
   `uv lock --upgrade-package <name>==<version>`, which fails when a
   locked release forbids that version (inscriptis 2.7.7's `lxml<6.2.0`).
-  So the command reads the Requires-Dist of every release `uv.lock`
-  holds, from its wheel's metadata, or PyPI's JSON API for one with no
-  wheel there, judged as pip check judges it, with the extras the lock
-  asks, and writes into `python/renovate-bounds.json`, for each package
-  they cap, an `allowedVersions` of every clause but `>` and `>=`
-  (`Caps`). A marker it cannot judge counts, since a cap too many only
-  leaves a release to lock file maintenance, which moves the packages
-  together and writes the bounds again
+  So the command reads the Requires-Dist in the metadata `Licences`
+  reads of each package of the app's set, judged as pip check judges it,
+  with the extras the lock asks, and writes into
+  `python/renovate-bounds.json`, for each of `pyproject.toml`'s packages
+  they cap, an `allowedVersions` of their `<`, `<=`, `!=`, `==` and `~=`
+  clauses (`Caps`). A clause Renovate might not read as PEP 440 is left
+  out, since Renovate refuses the whole configuration for one. A marker
+  the command cannot judge counts, since a cap too many only leaves a
+  release to lock file maintenance, which moves the packages together
+  and writes the bounds again
 
 ## Where the shared parts live
 

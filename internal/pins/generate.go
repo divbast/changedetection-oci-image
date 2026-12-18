@@ -405,6 +405,7 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 		return nil, nil, err
 	}
 	notes = slices.Clone(p.Notes)
+	var askers []Asker
 	table, err := root.ReadFile(LicencesPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -414,7 +415,7 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 	default:
 		var label string
 		var licenceNotes []string
-		if table, label, licenceNotes, err = p.licences(ctx, up, table, runtime, fromSource); err != nil {
+		if table, label, licenceNotes, askers, err = p.licences(ctx, up, table, runtime, fromSource); err != nil {
 			return nil, nil, err
 		}
 		notes = append(notes, licenceNotes...)
@@ -426,10 +427,29 @@ func (p *Plan) Finish(ctx context.Context, up *Upstream, root *os.Root, pyprojec
 	if err != nil {
 		return nil, nil, err
 	}
-	caps, err := lockCaps(ctx, up, lock, DistEnvs(p.Args.PythonFullVersion))
+	extras, err := LockExtras(lock)
 	if err != nil {
 		return nil, nil, err
 	}
+	for i := range askers {
+		askers[i].Extras = extras[askers[i].Name]
+	}
+	caps, err := Caps(askers, DistEnvs(p.Args.PythonFullVersion))
+	if err != nil {
+		return nil, nil, err
+	}
+	// Renovate's pep621 manager proposes updates of pyproject.toml's own
+	// requirements alone
+	direct := map[string]bool{}
+	for _, r := range slices.Concat(p.Project.Dependencies, p.Project.Build) {
+		direct[Normalize(requirementName(r))] = true
+	}
+	for _, g := range alone {
+		for _, r := range g.Requires {
+			direct[Normalize(requirementName(r))] = true
+		}
+	}
+	maps.DeleteFunc(caps, func(n string, _ Cap) bool { return !direct[n] })
 	var bounds bytes.Buffer
 	if boundsErr := WriteBounds(&bounds, []TagBound{tags}, p.twice(alone), caps); boundsErr != nil {
 		return nil, nil, boundsErr
@@ -624,13 +644,14 @@ func Compiled(ctx context.Context, up *Upstream, runtime []Locked) (map[string]b
 
 // licences returns build/licences.json, the label and notes, as Licences
 // writes them, from the metadata of each package of runtime and
-// Playwright's, and the crates each of fromSource compiles in.
-func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime, fromSource []Locked) (out []byte, label string, notes []string, err error) {
+// Playwright's, and the crates each of fromSource compiles in; and each
+// package of runtime as an Asker, with the Requires-Dist of that metadata.
+func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime, fromSource []Locked) (out []byte, label string, notes []string, askers []Asker, err error) {
 	sdists := make([]Sdist, len(fromSource))
 	errs := make([]error, len(fromSource))
 	each(len(fromSource), func(i int) { sdists[i], errs[i] = ReadSdist(ctx, up, *fromSource[i].Sdist) })
 	if sdistErr := errors.Join(errs...); sdistErr != nil {
-		return nil, "", nil, sdistErr
+		return nil, "", nil, nil, sdistErr
 	}
 	bySdist := map[string]Sdist{}
 	for i, l := range fromSource {
@@ -657,73 +678,22 @@ func (p *Plan) licences(ctx context.Context, up *Upstream, table []byte, runtime
 		}
 	})
 	if metaErr := errors.Join(errs...); metaErr != nil {
-		return nil, "", nil, metaErr
+		return nil, "", nil, nil, metaErr
 	}
 	metas = append(metas, ProjectMetadata(playwrightName, p.Playwright.Text))
 	var crates []Crate
 	for i, l := range fromSource {
 		shipped, crateErr := ShippedCrates(ctx, up, l.Name, sdists[i])
 		if crateErr != nil {
-			return nil, "", nil, crateErr
+			return nil, "", nil, nil, crateErr
 		}
 		crates = append(crates, shipped...)
 	}
-	return Licences(table, metas, crates)
-}
-
-// lockCaps returns Caps of every release lock holds, judged for envs:
-// each release's Requires-Dist from its wheel's core metadata, which PyPI
-// serves beside it, as uv reads it, or, for a release lock holds no wheel
-// of, from PyPI's JSON API.
-func lockCaps(ctx context.Context, up *Upstream, lock []byte, envs []MarkerEnv) (map[string]Cap, error) {
-	locked, err := ReadLock(lock)
-	if err != nil {
-		return nil, err
+	for i, l := range runtime {
+		askers = append(askers, Asker{Name: l.Name, Version: l.Version, Requires: metas[i].Requires})
 	}
-	extras, err := LockExtras(lock)
-	if err != nil {
-		return nil, err
-	}
-	releases := slices.SortedFunc(maps.Values(locked), func(a, b Locked) int { return strings.Compare(lockKey(a.Name, a.Version), lockKey(b.Name, b.Version)) })
-	askers := make([]Asker, len(releases))
-	errs := make([]error, len(releases))
-	each(len(releases), func(i int) {
-		l := releases[i]
-		askers[i] = Asker{Name: l.Name, Version: l.Version, Extras: extras[l.Name]}
-		if len(l.Wheels) > 0 {
-			where := l.Wheels[0].URL + ".metadata"
-			text, getErr := up.get(ctx, where)
-			if getErr != nil {
-				errs[i] = getErr
-				return
-			}
-			m, parseErr := ParseMetadata(text)
-			if parseErr != nil {
-				errs[i] = fmt.Errorf("%s: %w", where, parseErr)
-			}
-			askers[i].Requires = m.Requires
-			return
-		}
-		u := up.PyPI + "/" + url.PathEscape(l.Name) + "/" + url.PathEscape(l.Version) + "/json"
-		body, getErr := up.get(ctx, u)
-		if getErr != nil {
-			errs[i] = getErr
-			return
-		}
-		var rel struct {
-			Info struct {
-				RequiresDist []string `json:"requires_dist"`
-			} `json:"info"`
-		}
-		if jsonErr := json.Unmarshal(body, &rel); jsonErr != nil {
-			errs[i] = fmt.Errorf("%s: PyPI's answer is no release: %w", u, jsonErr)
-		}
-		askers[i].Requires = rel.Info.RequiresDist
-	})
-	if fetchErr := errors.Join(errs...); fetchErr != nil {
-		return nil, fetchErr
-	}
-	return Caps(askers, envs)
+	out, label, notes, err = Licences(table, metas, crates)
+	return out, label, notes, askers, err
 }
 
 // each runs f for 0 to n-1, fetchers at once.
