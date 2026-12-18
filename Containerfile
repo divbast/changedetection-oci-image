@@ -37,7 +37,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.2-debian13-dev@sha256:c4d84501e4a49ce54b2
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
-ARG NODE_IMAGE=dhi.io/node:24.23.0-debian13@sha256:39abd6f77768d1ff7de438c9eaee1304be3e359ce9f5a8598e4f43023e5546e5
+ARG NODE_IMAGE=dhi.io/node:24.24.0-debian13@sha256:d2d8b4a8cf9b669d1cdff930d1d3d0eebfbeb611458ec3132be2667bcc9ef274
 # The packages of uv.lock's app set the image builds from their source
 # releases, against DHI's libraries: each with C or Rust code, which is
 # any that ships a compiled wheel or no wheel, but those
@@ -81,7 +81,7 @@ FROM ${NODE_IMAGE} AS node
 # divbast-verify-images checks the attestation of this digest before the
 # image builds, and Renovate moves the digest. The binary finds the
 # libraries it carries in ../lib/poppler, by its RUNPATH.
-FROM ghcr.io/divbast/poppler:changedetection@sha256:ace4c6499e550ab68769113f79bc0057425693817dade8f58b0b21b65d13f550 AS poppler
+FROM ghcr.io/divbast/poppler:changedetection@sha256:8d6c831f60a67a20f40fc6bc928f6381172e472413074ae81f4739d8d5e2e0ef AS poppler
 
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
@@ -693,7 +693,7 @@ RUN --network=none while read -r f; do \
 
 # The image's own command: PID 1 around changedetection.io's Python, and
 # the HEALTHCHECK's probe. Static, on the standard library alone.
-FROM dhi.io/golang:1.27.5-debian13-dev@sha256:4f8f4c151b5db4a1500c6bdce24baba3b83a1893876d2388b29834592abd0dea AS probe
+FROM dhi.io/golang:1.27.5-debian13-dev@sha256:2a319072eb913c1dbec68971b4f353f0ce6ed3b8dd7f0d2d68abb520d43adc19 AS probe
 ARG CHANGEDETECTION_VERSION
 WORKDIR /src
 # The root module, which requires nothing, so the build needs no network
