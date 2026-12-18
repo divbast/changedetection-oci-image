@@ -2659,14 +2659,14 @@ wheels = [
 
 [[package]]
 name = "scikit-build"
-version = "1.0.0"
+version = "1.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "scikit-build-core", extra = ["setuptools"], marker = "extra == 'group-5-image-build'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/95/36/63d7238c20958fea29914d6b53f3b78cee56051ec5a4afbdba1924e9af41/scikit_build-1.0.0.tar.gz", hash = "sha256:4fdcd2be79c341394ac8a947b21bccf580a714dc4112abecd438baba90290342", size = 227441, upload-time = "2026-12-02T22:12:37.966Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7b/d0/dda9a59a5c01258d52830b0012b491fa591b98c9103865c0eab14b57e39c/scikit_build-1.0.1.tar.gz", hash = "sha256:5c89d4ee1ee66af27b4a97b1abc302e773923d2e2ff44287074135d3e617e438", size = 228639, upload-time = "2026-12-15T14:54:50.022Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/01/23/485d0ee66a98ac60d2ba62f08505d793f32da809c2688b24a620bf520aa8/scikit_build-1.0.0-py3-none-any.whl", hash = "sha256:d9673329ff89b3714a54a4a694277b2308b7247a5c13313d0b8a67bae200f3ed", size = 41122, upload-time = "2026-12-02T22:12:36.75Z" },
+    { url = "https://files.pythonhosted.org/packages/82/73/49d81240843e5ec77df1d9ed59111575da85320b199fbfb08c965da3a496/scikit_build-1.0.1-py3-none-any.whl", hash = "sha256:29c0e5a9235b6ec1b5d81d064b640d1d68af08e8a41b275e34b5170bc108540f", size = 41995, upload-time = "2026-12-15T14:54:48.909Z" },
 ]
 
 [[package]]

@@ -81,7 +81,7 @@ FROM ${NODE_IMAGE} AS node
 # divbast-verify-images checks the attestation of this digest before the
 # image builds, and Renovate moves the digest. The binary finds the
 # libraries it carries in ../lib/poppler, by its RUNPATH.
-FROM ghcr.io/divbast/poppler:changedetection@sha256:8d6c831f60a67a20f40fc6bc928f6381172e472413074ae81f4739d8d5e2e0ef AS poppler
+FROM ghcr.io/divbast/poppler:changedetection@sha256:741c839cbf0b97ab0e95a607302a8fb63debbe80ff2da634e4405be5bed40cae AS poppler
 
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
