@@ -479,8 +479,8 @@
     }
   },
   "node": {
-    "nodejs-24": {
-      "source": "https://github.com/nodejs/node/blob/v24.22.3/LICENSE",
+    "nodejs-26": {
+      "source": "https://github.com/nodejs/node/blob/v26.15.1/LICENSE",
       "components": {
         "Node.js": "MIT",
         "Acorn": "MIT",
@@ -514,7 +514,6 @@
         "gypi_to_gn.py": "BSD-3-Clause",
         "gtest": "BSD-3-Clause",
         "nghttp2": "MIT",
-        "large_pages": "MIT",
         "caja": "Apache-2.0",
         "brotli": "MIT",
         "zstd": "BSD-3-Clause",
