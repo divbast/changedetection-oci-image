@@ -230,7 +230,7 @@
       "spdx": "MIT OR Apache-2.0"
     },
     "panzi-json-logic": {
-      "metadata": "License: UNKNOWN; Classifiers: OSI Approved :: MIT License",
+      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
       "spdx": "MIT"
     },
     "pathable": {

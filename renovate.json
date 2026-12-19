@@ -19,7 +19,7 @@
     },
     {
       "customType": "regex",
-      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-pins, in the same PR. Its tags are held to the range upstream's Dockerfile asks of playwright by a rule in python/renovate-bounds.json, which the same command writes from that Dockerfile. When a changedetection.io release moves that range past PLAYWRIGHT_VERSION, that release's PR moves Playwright itself: its post-upgrade run sets PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT to the newest playwright-python tag in the new range at least 3 days old, writes everything that follows from it and the new bounds, and fails, keeping the PR red, while no tag in the range is old enough. The four ARGs must stay adjacent and in this order.",
+      "description": "ARG PLAYWRIGHT_VERSION and the ARG PLAYWRIGHT_COMMIT beneath it, captured together so one PR moves both, from playwright-python's tags, v1.56.0. The digest is the commit the tag names. github-tags looks that commit up by the tag's own name, so currentValueTemplate adds the v to the version Renovate compares, and autoReplaceStringTemplate takes it off again when it writes the ARG back. The driver's version and checksum beneath them are written by go run ./cmd/divbast-playwright, in the same PR. Its tags are held to the range upstream's Dockerfile asks of playwright by a rule in python/renovate-bounds.json, which divbast/ci's divbast-pins writes from that Dockerfile, by python/sources.toml's tagged entry. When a changedetection.io release moves that range past PLAYWRIGHT_VERSION, that release's PR moves Playwright itself: its post-upgrade run of go run ./cmd/divbast-playwright sets PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT to the newest playwright-python tag in the new range at least 3 days old, writes everything that follows from it and the new bounds, and fails, keeping the PR red, while no tag in the range is old enough. The four ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG PLAYWRIGHT_VERSION=(?<currentValue>\\S+)\\nARG PLAYWRIGHT_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
       "depNameTemplate": "microsoft/playwright-python",
@@ -30,51 +30,62 @@
   ],
   "packageRules": [
     {
-      "description": "A changedetection.io release moves the uv project with it, by the repository's own command, which ci's Renovate allows: it writes pyproject.toml from the new requirements.txt and what the new Dockerfile installs beside it, has uv lock it into uv.lock, keeping every version the new requirements allow, and writes what follows from the lock. pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. fileFilters name every file the command writes: every run of it also writes the Containerfile's PYTHON_FROM_SOURCE and LICENSES from the locked set and the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists the same files. The command runs uv lock, so python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python.",
+      "description": "A changedetection.io release moves the uv project with it: go run ./cmd/divbast-ci-checkout, which puts divbast/ci at its pinned commit into .ci; go run ./cmd/divbast-playwright, which moves PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT into the range the new Dockerfile asks, if they are outside it, and writes the driver's version and sha512; then go -C .ci run ./cmd/divbast-pins -C .., divbast/ci's divbast-pins, which reads the commit it wrote; ci's Renovate allows all three. divbast-pins writes pyproject.toml from the new requirements.txt and what the new Dockerfile installs beside it, has uv lock it into uv.lock, keeping every version the new requirements allow, and writes what follows from the lock. pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. fileFilters name every file the commands write: every run of divbast-pins also writes the Containerfile's PYTHON_FROM_SOURCE and LICENSES from the locked set and the packages' metadata, and takes out of build/licences.json each entry a package's own License-Expression, or its absence from the lock, no longer needs, so each pull request below that runs it lists the same files. divbast-pins runs uv lock, so python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python.",
       "matchDepNames": ["dgtlmoon/changedetection.io"],
       "labels": ["changedetection"],
       "commitMessagePrefix": "changedetection:",
       "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-pins"],
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go run ./cmd/divbast-playwright", "go -C .ci run ./cmd/divbast-pins -C .."],
         "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
         "executionMode": "branch",
         "installTools": { "golang": {}, "python": {}, "uv": {} }
       }
     },
     {
-      "description": "A playwright-python tag moves the driver with it: the repository's own command, which ci's Renovate allows, writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, the build backends its pyproject.toml pins with == into pyproject.toml's group build-playwright, and what it requires, pyee and greenlet, into the project's dependencies, and has uv lock them, in the same PR. Python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python.",
+      "description": "A playwright-python tag moves the driver with it: go run ./cmd/divbast-ci-checkout, then go run ./cmd/divbast-playwright, which writes the driver version its setup.py names and that playwright-core release's sha512 from the npm registry into the Containerfile, then go -C .ci run ./cmd/divbast-pins -C .., divbast/ci's divbast-pins, which writes the build backends its pyproject.toml pins with == into pyproject.toml's group build-playwright, and what it requires, pyee and greenlet, into the project's dependencies, and has uv lock them, in the same PR; ci's Renovate allows all three. Python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python.",
       "matchDepNames": ["microsoft/playwright-python"],
       "labels": ["playwright"],
       "commitMessagePrefix": "build:",
       "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-pins"],
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go run ./cmd/divbast-playwright", "go -C .ci run ./cmd/divbast-pins -C .."],
         "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
         "executionMode": "branch",
         "installTools": { "golang": {}, "python": {}, "uv": {} }
       }
     },
     {
-      "description": "A new DHI Python moves the uv project with it, in the DHI images and packages pull request, regenerated by the repository's own command, which ci's Renovate allows: pyproject.toml's requires-python, uv.lock, the packages built from source, ty.toml's python-version and ruff.toml's target-version name the image's Python, so a new Python minor leaves them stale until it runs. It runs uv lock, so python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python. The Containerfile's images alone: apt.toml names the -dev image too, whose update runs its own task in the same branch, which a rule's postUpgradeTasks here would replace.",
+      "description": "A new DHI Python moves the uv project with it, in the DHI images and packages pull request, regenerated by divbast/ci's divbast-pins: go run ./cmd/divbast-ci-checkout, then go -C .ci run ./cmd/divbast-pins -C .., both of which ci's Renovate allows. pyproject.toml's requires-python, uv.lock, the packages built from source, ty.toml's python-version and ruff.toml's target-version name the image's Python, so a new Python minor leaves them stale until it runs. It runs uv lock, so python and uv are installed for it, python first, as Containerbase installs uv as a tool of a Python. The Containerfile's images alone: apt.toml names the -dev image too, whose update runs its own task in the same branch, which a rule's postUpgradeTasks here would replace.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["dhi.io/python"],
       "matchFileNames": ["Containerfile"],
       "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-pins"],
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go -C .ci run ./cmd/divbast-pins -C .."],
         "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json", "ty.toml", "ruff.toml"],
         "executionMode": "branch",
         "installTools": { "golang": {}, "python": {}, "uv": {} }
       }
     },
     {
-      "description": "The image's Python packages are a uv project: pyproject.toml is generated by the repository's own command from changedetection.io's requirements.txt, its Dockerfile, playwright-python's pyproject.toml and python/sources.toml, and uv.lock resolved from it. Renovate's pep621 manager moves uv.lock within pyproject.toml's ranges, and never a range, which the command would put back: in-range-only drops an update that would rewrite one, where update-lockfile would replace it. So the build group's Cython stays below 3.3, as lxml's source release asks. Lock file maintenance runs uv lock --upgrade on the org preset's schedule, and pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. Each such pull request runs the repository's own command too, which ci's Renovate allows: a package that moves can change the licences label, the packages built from source, the build group's backends and their ranges, which each source release asks for in its [build-system], and the backends jq's or litellm's build alone pins, which it writes from the new lock. So the pull request that moves lxml moves Cython with it.",
+      "description": "The image's Python packages are a uv project: pyproject.toml is generated by divbast/ci's divbast-pins from changedetection.io's requirements.txt, its Dockerfile, playwright-python's pyproject.toml and python/sources.toml, and uv.lock resolved from it. Renovate's pep621 manager moves uv.lock within pyproject.toml's ranges, and never a range, which the command would put back: in-range-only drops an update that would rewrite one, where update-lockfile would replace it. So the build group's Cython stays below 3.3, as lxml's source release asks. Lock file maintenance runs uv lock --upgrade on the org preset's schedule, and pyproject.toml's exclude-newer holds every resolve to releases at least 3 days old. Each such pull request runs divbast-pins too, go run ./cmd/divbast-ci-checkout and then go -C .ci run ./cmd/divbast-pins -C .., both of which ci's Renovate allows: a package that moves can change the licences label, the packages built from source, the build group's backends and their ranges, which each source release asks for in its [build-system], and the backends jq's or litellm's build alone pins, which it writes from the new lock. So the pull request that moves lxml moves Cython with it.",
       "matchManagers": ["pep621"],
       "matchFileNames": ["pyproject.toml"],
       "rangeStrategy": "in-range-only",
       "labels": ["python"],
       "commitMessagePrefix": "build:",
       "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-pins"],
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go -C .ci run ./cmd/divbast-pins -C .."],
         "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json"],
+        "executionMode": "branch",
+        "installTools": { "golang": {}, "python": {}, "uv": {} }
+      }
+    },
+    {
+      "description": "divbast-pins comes from divbast/ci at the commit the workflows pin, so a new release of ci can change what it writes. The pull request that moves ci's pins runs it too, go run ./cmd/divbast-ci-checkout and then go -C .ci run ./cmd/divbast-pins -C .., both of which ci's Renovate allows, so the generated files follow ci in the same pull request rather than failing python-lint's -check after it. Its fileFilters are those of the rules above that run it. It comes after the presets' rules, so for the same update its task replaces any task a preset rule gives it.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["divbast/ci"],
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go -C .ci run ./cmd/divbast-pins -C .."],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json", "ty.toml", "ruff.toml"],
         "executionMode": "branch",
         "installTools": { "golang": {}, "python": {}, "uv": {} }
       }

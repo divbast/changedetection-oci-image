@@ -4,9 +4,9 @@
 # ruff, for the repository's own Python, the build's checks in build/
 # and the plugin test's fixture: every rule, as golangci.yml holds the Go
 # code, but for the few that contradict another or ruff format. Each
-# ignore says why; a suppression in the code says why beside it. go run
-# ./cmd/divbast-pins sets target-version to the Containerfile's Python,
-# and -check holds it there.
+# ignore says why; a suppression in the code says why beside it.
+# divbast/ci's divbast-pins sets target-version to the Containerfile's
+# Python, and -check holds it there.
 target-version = "py315"
 line-length = 120
 
@@ -24,8 +24,10 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-# A build-stage check is a script the Containerfile runs by its path, not
-# a package anything imports, so it has no __init__.py
+# A build-stage check is a script the Containerfile runs by its path, and
+# the libcheck stage's hook to divbast/ci's licence check is loaded by its
+# path: neither is a package anything imports, so neither has an
+# __init__.py
 "build/*.py" = ["INP001"]
 # pip_check.py, which the app stage runs by its path, sits beside
 # sources.toml, not in a package

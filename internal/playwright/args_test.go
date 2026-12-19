@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package pins
+package playwright
 
 import (
 	"strings"
@@ -19,25 +19,6 @@ FROM dhi.io/python:3.15.2-debian13-dev@sha256:a1069444b00f18a15f0088a7f6c33ed607
 ARG APP_COMMIT
 FROM ${RUNTIME_IMAGE}
 `
-
-func TestReadArgs(t *testing.T) {
-	t.Parallel()
-	if got, err := ReadArgs([]byte(containerfile)); err != nil || got != (Args{PythonVersion: "3.15", PythonFullVersion: "3.15.2"}) {
-		t.Errorf("ReadArgs() = %+v, %v; want Python 3.15, at 3.15.2", got, err)
-	}
-	for _, tt := range []struct{ name, text, want string }{
-		// The -dev image and the runtime must be one Python
-		{"two-pythons", strings.Replace(containerfile, "3.15.2-debian13-dev", "3.14.10-debian13-dev", 1), "3.14.10"},
-		{"no-python", strings.ReplaceAll(containerfile, "dhi.io/python:", "dhi.io/golang:"), "dhi.io/python"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := ReadArgs([]byte(tt.text)); err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("ReadArgs() = %v, want an error naming %q", err, tt.want)
-			}
-		})
-	}
-}
 
 // TestExpand is a requirements URL naming the Containerfile's ARGs, as
 // ${NAME}: each is the value of the one ARG NAME=<value> line, and an ARG

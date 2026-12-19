@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package pins
+// Package playwright writes the Containerfile's Playwright ARGs, which
+// divbast/ci's divbast-pins does not know: it moves PLAYWRIGHT_VERSION
+// and PLAYWRIGHT_COMMIT into the range changedetection.io's Dockerfile
+// asks, and writes the driver's version, from playwright-python's
+// setup.py, and the sha512 of that playwright-core release, from the npm
+// registry.
+package playwright
 
 import (
 	"bytes"
@@ -13,53 +19,24 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-
-	"github.com/BurntSushi/toml"
 )
 
-// What changedetection.io installs beside its requirements.txt, from its
-// Dockerfile: Playwright, which the image builds from playwright-python's
-// tag, and OpenCV, which the project requires in the range the Dockerfile
-// asks for.
-const (
-	playwrightName = "playwright"
-	opencvName     = "opencv-python-headless"
-)
+// playwrightName is the package changedetection.io's Dockerfile installs
+// beside its requirements.txt, which the image builds from
+// playwright-python's tag.
+const playwrightName = "playwright"
 
-// Where Generate reads upstream's Dockerfile and playwright-python's
-// setup.py and pyproject.toml, under Upstream.GitHub, each at the commit
-// the Containerfile's ARG names.
+// Where Update reads upstream's Dockerfile and Beside playwright-python's
+// setup.py, under Upstream.GitHub, each at the commit the Containerfile's
+// ARG names.
 const (
 	upstreamDockerfile = "/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/Dockerfile"
 	playwrightSetup    = "/microsoft/playwright-python/${PLAYWRIGHT_COMMIT}/setup.py"
-	playwrightProject  = "/microsoft/playwright-python/${PLAYWRIGHT_COMMIT}/pyproject.toml"
 )
 
 // PlaywrightRepository is the repository whose tags renovate.json's
 // manager for PLAYWRIGHT_VERSION reads, by this depName.
 const PlaywrightRepository = "microsoft/playwright-python"
-
-// PlaywrightGroup is the dependency group of the backends Playwright's
-// build asks for, which its build venv takes over build's.
-const PlaywrightGroup = "build-" + playwrightName
-
-// PlaywrightTags returns the rule that holds Renovate's proposals of
-// playwright-python's tags to the range dockerfile, upstream's at the
-// Containerfile's CHANGEDETECTION_COMMIT, asks of playwright: without
-// it, Renovate would propose a tag outside that range, whose pull request
-// this tool then fails. It follows upstream's range, in upstream's own
-// pull request.
-func PlaywrightTags(dockerfile []byte) (TagBound, error) {
-	spec, err := UpstreamRange(dockerfile, playwrightName)
-	if err != nil {
-		return TagBound{}, err
-	}
-	allowed, err := TagPattern(spec)
-	if err != nil {
-		return TagBound{}, fmt.Errorf("upstream's Dockerfile: %w", err)
-	}
-	return TagBound{DepName: PlaywrightRepository, Package: playwrightName, Spec: spec, Allowed: allowed}, nil
-}
 
 // The npm package that is Playwright's driver, which the build puts in
 // playwright-python's driver/package, checked by its sha512.
@@ -165,47 +142,6 @@ func within(dockerfile []byte, name, version, what string) error {
 	return nil
 }
 
-// PlaywrightProject is what playwright-python's pyproject.toml, at the
-// commit the image builds, says: the packages Playwright requires, which
-// the project requires beside upstream's, and the build backends its
-// [build-system] asks for, which its build venv takes; its text, for its
-// licence; and where it is from.
-type PlaywrightProject struct {
-	Dependencies, BuildRequires []string
-	Text                        []byte
-	Where                       string
-}
-
-// ReadPlaywrightProject fetches playwright-python's pyproject.toml at the
-// Containerfile cf's PLAYWRIGHT_COMMIT and reads it. One with no
-// dependencies, or no [build-system] requires, is an error, never read as
-// one that asks for nothing.
-func ReadPlaywrightProject(ctx context.Context, up *Upstream, cf []byte) (PlaywrightProject, error) {
-	where, err := Expand(cf, up.GitHub+playwrightProject)
-	if err != nil {
-		return PlaywrightProject{}, err
-	}
-	text, err := up.get(ctx, where)
-	if err != nil {
-		return PlaywrightProject{}, err
-	}
-	var p struct {
-		Project struct {
-			Dependencies *[]string `toml:"dependencies"`
-		} `toml:"project"`
-		BuildSystem struct {
-			Requires *[]string `toml:"requires"`
-		} `toml:"build-system"`
-	}
-	if _, err = toml.Decode(string(text), &p); err != nil {
-		return PlaywrightProject{}, fmt.Errorf("%s: %w", where, err)
-	}
-	if p.Project.Dependencies == nil || p.BuildSystem.Requires == nil {
-		return PlaywrightProject{}, fmt.Errorf("%s holds no [project] dependencies or no [build-system] requires, so nothing says what Playwright needs", where)
-	}
-	return PlaywrightProject{Dependencies: *p.Project.Dependencies, BuildRequires: *p.BuildSystem.Requires, Text: text, Where: where}, nil
-}
-
 // npmSHA512 returns the sha512, in hex, of the tarball of name's release
 // version, from the registry's dist.integrity, which npm never lets
 // change for a published release.
@@ -229,4 +165,30 @@ func npmSHA512(ctx context.Context, up *Upstream, name, version string) (string,
 		return "", fmt.Errorf("%s %s: the npm registry gives no sha512 integrity, but %q", name, version, rel.Dist.Integrity)
 	}
 	return hex.EncodeToString(sum), nil
+}
+
+// Update returns the Containerfile cf with Playwright's ARGs as they
+// should be, and a note when it moved PLAYWRIGHT_VERSION. It fetches
+// upstream's Dockerfile at cf's CHANGEDETECTION_COMMIT; when follow is
+// set, it first moves PLAYWRIGHT_VERSION and PLAYWRIGHT_COMMIT into the
+// range that Dockerfile asks, as FollowUpstreamPlaywright does; then it
+// writes the driver's ARGs, as Beside does.
+func Update(ctx context.Context, up *Upstream, cf []byte, follow bool) (out []byte, note string, err error) {
+	u, err := Expand(cf, up.GitHub+upstreamDockerfile)
+	if err != nil {
+		return nil, "", err
+	}
+	dockerfile, err := up.get(ctx, u)
+	if err != nil {
+		return nil, "", err
+	}
+	if follow {
+		if cf, note, err = FollowUpstreamPlaywright(ctx, up, cf, dockerfile); err != nil {
+			return nil, "", err
+		}
+	}
+	if out, err = Beside(ctx, up, cf, dockerfile); err != nil {
+		return nil, "", err
+	}
+	return out, note, nil
 }
