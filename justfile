@@ -73,14 +73,11 @@ lint:
 # The repository's own Python, the build's checks in build/ and the
 # plugin test's fixture, formatted as ruff format leaves it, under every
 # ruff rule but the few ruff.toml lifts, and type-checked by ty, with no
-# cache written to the checkout; then the locks, which must be what the
-# pins give, as divbast/ci's divbast-pins -check, which ci-tools builds,
-# finds them, and the Playwright driver's pin, as divbast-playwright
-# -check finds it
+# cache written to the checkout; then the Playwright driver's pin, as
+# divbast-playwright -check finds it. app-lint runs divbast-pins -check
+# over the locks
 python-lint:
     ruff format --no-cache --check . && ruff check --no-cache . && ty check .
-    {{ just_executable() }} ci-tools
-    '{{ ci_dir }}/bin/divbast-pins' -C . -check
     go run ./cmd/divbast-playwright -check
 
 # Two Go modules: the root, the image's own code and the Playwright tool,

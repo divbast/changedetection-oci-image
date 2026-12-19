@@ -160,7 +160,7 @@ the same machine.
   every file or none. With `-check` it locks nothing and writes nothing:
   it diffs every file against what it would write from the `uv.lock`
   there is, then runs `uv lock --check --offline`. `just lint` runs the
-  check, as `.ci/bin/divbast-pins -C . -check`, after `just ci-tools`.
+  check, as `.ci/bin/divbast-pins -C . -check`, in divbast/ci's `app-lint`.
   What only this image needs, the Playwright driver's ARGs and following
   upstream's Playwright range, is `go run ./cmd/divbast-playwright`, below
 - **`pyproject.toml`** is, in order: changedetection.io's
