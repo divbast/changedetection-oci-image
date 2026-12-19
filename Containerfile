@@ -4,8 +4,9 @@
 # changedetection.io's release, which tags the image: app-publish.yml
 # reads it from this line, by the name build.yml gives as version-arg. The
 # probe carries it too. CHANGEDETECTION_COMMIT is the commit the tag names,
-# which the source stage checks out, and at which divbast-pins reads
-# upstream's requirements.txt and Dockerfile. Renovate moves the two
+# which the source stage checks out, and at which divbast/ci's
+# divbast-pins and go run ./cmd/divbast-playwright read upstream's
+# requirements.txt and Dockerfile. Renovate moves the two
 # together, so they must stay adjacent and in this order.
 ARG CHANGEDETECTION_VERSION=0.71.3
 ARG CHANGEDETECTION_COMMIT=5dbdf5a272c6d9401df1da4a53f127ebbd343fa1
@@ -13,7 +14,7 @@ ARG CHANGEDETECTION_COMMIT=5dbdf5a272c6d9401df1da4a53f127ebbd343fa1
 # playwright-python's release tag, PLAYWRIGHT_VERSION, at the commit the
 # tag names, PLAYWRIGHT_COMMIT. Its driver is npm's playwright-core at the
 # version playwright-python's setup.py bundles, checked by its sha512.
-# go run ./cmd/divbast-pins writes PLAYWRIGHT_DRIVER_VERSION and
+# go run ./cmd/divbast-playwright writes PLAYWRIGHT_DRIVER_VERSION and
 # PLAYWRIGHT_CORE_SHA512 from PLAYWRIGHT_COMMIT, and its -check fails when
 # they are stale, or when PLAYWRIGHT_VERSION is outside the range
 # upstream's Dockerfile installs. The four must stay adjacent and in this
@@ -27,8 +28,8 @@ ARG PLAYWRIGHT_CORE_SHA512=86eb6b6b29f29f7d45f8189f99ef8fb3d56ae7d84ab940b3ec7d6
 # which DHI ships in it and nothing here runs. The app runs on its Python,
 # from a venv the -dev image's Python of the same release builds:
 # TOOLCHAIN_IMAGE, which the image also names in a label, for the plugin
-# recipe to build with. Renovate moves the two in one PR, and divbast-pins
-# fails if they differ. Its version is also the Python the locks are
+# recipe to build with. Renovate moves the two in one PR, and divbast/ci's
+# divbast-pins fails if they differ. Its version is also the Python the locks are
 # generated for. CI verifies its signature by Docker before anything is
 # built, as it does every stage's image below.
 ARG RUNTIME_IMAGE=dhi.io/python:3.15.3-debian13@sha256:cc989e300600ba9c13b0f218b7caf0df422fff887fbc050071f392abfed90dbb
@@ -42,7 +43,7 @@ ARG NODE_IMAGE=dhi.io/node:24.24.0-debian13@sha256:d2d8b4a8cf9b669d1cdff930d1d3d
 # releases, against DHI's libraries: each with C or Rust code, which is
 # any that ships a compiled wheel or no wheel, but those
 # python/sources.toml takes PyPI's compiled wheels of. Every other package
-# comes as its wheel. go run ./cmd/divbast-pins writes it from uv.lock,
+# comes as its wheel. divbast/ci's divbast-pins writes it from uv.lock,
 # and its -check fails when it is stale.
 ARG PYTHON_FROM_SOURCE=aiohttp,brotli,cffi,chardet,charset-normalizer,cryptography,feedgen,frostwork,frozenlist,gevent,greenlet,hf-xet,jiter,jq,jstyleson,lazy-object-proxy,litellm,lxml,markupsafe,meteorjson,multidict,numpy,opencv-python-headless,pillow,propcache,psutil,pydantic-core,pyyaml,rapidfuzz,regex,rpds-py,tokenizers,websockets,yarl,zope-interface
 # litellm's model cost map, the models' prices and limits, from the URL
@@ -60,10 +61,12 @@ ARG LITELLM_COST_MAP_URL=https://raw.githubusercontent.com/BerriAI/litellm/main/
 # each Python package's and the crates their SBOMs list, the npm packages
 # Playwright's driver bundles, every licence the copyright file of each
 # DHI package added names, Node's, and poppler's and its libraries'. The
-# libcheck stage's check-licences.py reads them from the tree the image
-# takes, by build/licences.json for what declares no SPDX expression, and
-# fails the build, naming the expression to set here, unless this is
-# exactly them. go run ./cmd/divbast-pins writes it, in every pull request
+# libcheck stage's run of divbast/ci's check-licences.py, with
+# build/licences_local.py beside it for the npm packages and Node, reads
+# them from the tree the image takes, by build/licences.json for what
+# declares no SPDX expression, and fails the build, naming the expression
+# to set here, unless this is exactly them. divbast/ci's divbast-pins
+# writes it, in every pull request
 # that moves a Python package, from each package's metadata, the crates
 # it reads from each source release's Cargo.lock and crates.io, and the
 # table, whose other list holds the terms of what the tool cannot read
@@ -623,8 +626,10 @@ EOF
 # the chroot, the loader cannot read where pdftohtml is to resolve its
 # RUNPATH, $ORIGIN/../lib/poppler, when the kernel starts it. The image
 # takes the packages and the locales from this stage, so none ships unless
-# the check passed. Last, check-licences.py, by the toolchain's Python,
-# holds LICENSES to what the tree declares, as the comment above it says.
+# the check passed. Last, divbast/ci's check-licences.py, by the
+# toolchain's Python, holds LICENSES to what the tree declares, as the
+# comment above it says; build/licences_local.py, beside it, reads the npm
+# packages Playwright's driver bundles and DHI's Node for it.
 FROM runtimelibs AS libcheck
 ARG PLAYWRIGHT_VERSION
 ARG PLAYWRIGHT_DRIVER_VERSION
@@ -640,7 +645,10 @@ COPY --from=fetch /src/formats.txt /src/cost-map.json /check/tmp/
 COPY pyproject.toml /check/tmp/
 COPY --from=deps /src/cost-map-release.json /check/tmp/
 COPY build/check-imports.py /check/tmp/
-COPY build/check-licences.py build/licences.json /tmp/licences/
+# divbast-ci is the named build context ci's builds pass, which hadolint cannot know
+# hadolint ignore=DL3022
+COPY --from=divbast-ci share/pins/check-licences.py /tmp/licences/
+COPY build/licences_local.py build/licences.json /tmp/licences/
 COPY --from=sbom /out/sbom.cdx.json /tmp/licences/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN --network=none while read -r f; do \

@@ -152,23 +152,29 @@ the same machine.
 ## The Python packages
 
 - **The image's Python packages are a uv project**: `pyproject.toml` and
-  `uv.lock` at the root. `go run ./cmd/divbast-pins` writes
-  `pyproject.toml`, has uv resolve it into `uv.lock`, keeping every
-  version the `uv.lock` already there allows, and writes what follows
-  from the lock. It writes every file or none. `go run
-  ./cmd/divbast-pins -check` locks nothing and writes nothing: it diffs
-  every file against what it would write from the `uv.lock` there is,
-  then runs `uv lock --check --offline`. `just lint` runs the check
+  `uv.lock` at the root. divbast/ci's `divbast-pins`, run with
+  `go run ./cmd/divbast-ci-checkout` and then
+  `go -C .ci run ./cmd/divbast-pins -C ..`, writes `pyproject.toml`, has
+  uv resolve it into `uv.lock`, keeping every version the `uv.lock`
+  already there allows, and writes what follows from the lock. It writes
+  every file or none. With `-check` it locks nothing and writes nothing:
+  it diffs every file against what it would write from the `uv.lock`
+  there is, then runs `uv lock --check --offline`. `just lint` runs the
+  check, as `.ci/bin/divbast-pins -C . -check`, after `just ci-tools`.
+  What only this image needs, the Playwright driver's ARGs and following
+  upstream's Playwright range, is `go run ./cmd/divbast-playwright`, below
 - **`pyproject.toml`** is, in order: changedetection.io's
   `requirements.txt` at `${CHANGEDETECTION_COMMIT}`, normalised; then
   `python/sources.toml`'s `extra`; then what upstream's `Dockerfile`, at
   the same commit, installs beside it: `opencv-python-headless` in the
-  range it asks, and what playwright-python's `pyproject.toml` at
-  `PLAYWRIGHT_COMMIT` requires (pyee and greenlet). Playwright itself is
+  range it asks (`python/sources.toml`'s `[[ranged]]`), and what
+  playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT` requires
+  (pyee and greenlet, its `[[tagged]]`). Playwright itself is
   built from its tag, outside the lock. `[tool.uv]` holds every resolve
   to releases at least 3 days old (`exclude-newer`) and to CPython on
   Linux (`environments`)
-- **`python/sources.toml`** holds, each key required:
+- **`python/sources.toml`**, which divbast/ci's README describes key by
+  key, holds:
   - `requirements`: upstream's `requirements.txt`, by https URL at
     `${CHANGEDETECTION_COMMIT}`;
   - `extra`, `leave_out` and `drop`, each entry with its reason; only
@@ -200,7 +206,8 @@ the same machine.
     what its source release's `[build-system]` pins with `==`, read from
     the release `uv.lock` holds, by its sha256, from the archive, never
     run. Playwright gets `build-playwright` the same way, from
-    playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT`. Each
+    playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT`, by its
+    `[[tagged]]` entry. Each
     group conflicts with `build` in `[tool.uv]`, so uv resolves it apart.
     When a lock moves a package to a release that asks for other
     backends, the command locks again, until the groups stay. Its venv
@@ -211,7 +218,13 @@ the same machine.
     wheels of: its source release carries no Cargo.lock, nor does its
     tag. The command fails when a package of `wheels` has no manylinux
     wheel, for the image's CPython or abi3, on each architecture, that
-    needs glibc 2.41 or older, or ships none compiled at all
+    needs glibc 2.41 or older, or ships none compiled at all. The key
+    selects ci's `PYTHON_FROM_SOURCE` model;
+  - `[[ranged]]`: `opencv-python-headless`, in the one range upstream's
+    Dockerfile asks;
+  - `[[tagged]]`: `playwright`, from `microsoft/playwright-python`'s tag,
+    `PLAYWRIGHT_VERSION` at `PLAYWRIGHT_COMMIT`, refused outside the
+    range upstream's Dockerfile asks
 - **Which file each package installs from:** its wheel, when every wheel
   of its release is pure, on PyPI as in `uv.lock`; otherwise its source
   release, built in the image against DHI's libraries. `uv.lock` holds
@@ -280,38 +293,46 @@ the same machine.
   imports, the test fails until the exception is taken out
 - **Playwright's tags bound Renovate.** `python/renovate-bounds.json`, a
   preset `renovate.json` extends, holds playwright-python's tags to the
-  range upstream's Dockerfile asks of `playwright` (`PlaywrightTags`),
-  which the command writes from that Dockerfile; Renovate reads main's
-  copy, so a tag outside the range is never proposed. When a
+  range upstream's Dockerfile asks of `playwright`, which divbast-pins
+  writes from that Dockerfile, by the `[[tagged]]` entry; Renovate reads
+  main's copy, so a tag outside the range is never proposed. When a
   changedetection.io release moves its range past `PLAYWRIGHT_VERSION`,
   that release's own pull request moves Playwright: its post-upgrade run
-  (`FollowUpstreamPlaywright`, which only the run without `-check` does)
-  sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT` to the newest
-  playwright-python tag in the new range at least 3 days old, by the
-  tag's date, from GitHub's API (with `GITHUB_TOKEN` when set), and the
-  same run writes the driver, its sha512, Playwright's group and
-  requirements and the bounds from the new commit. With no tag in range
-  old enough, it fails, naming the newest and when it was tagged, so the
-  pull request stays red until one is. The driver is npm's
-  `playwright-core` at the `driver_version` playwright-python's
-  `setup.py` names, which is not the Python package's own version,
-  checked by the sha512 the command writes
+  of `go run ./cmd/divbast-playwright` (`internal/playwright`'s
+  `FollowUpstreamPlaywright`, which only the run without `-check` does),
+  before divbast-pins, sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`
+  to the newest playwright-python tag in the new range at least 3 days
+  old, by the tag's date, from GitHub's API (with `GITHUB_TOKEN` when
+  set), and writes the driver and its sha512; divbast-pins then writes
+  Playwright's group and requirements and the bounds from the new
+  commit. With no tag in range old enough, it fails, naming the newest
+  and when it was tagged, so the pull request stays red until one is.
+  The driver is npm's `playwright-core` at the `driver_version`
+  playwright-python's `setup.py` names, which is not the Python
+  package's own version, checked by the sha512 the tool writes.
+  `go run ./cmd/divbast-playwright -check` writes nothing and fails when
+  the driver's ARGs are stale or `PLAYWRIGHT_VERSION` is outside the
+  range; `just lint` runs it
 - **Renovate** moves `uv.lock` within `pyproject.toml`'s ranges by its
   pep621 manager, `in-range-only`, and all of it by weekly lock file
   maintenance. Each such pull request, and changedetection.io's,
-  Playwright's and the DHI Python's, runs `go run ./cmd/divbast-pins`,
-  with golang and uv installed, since a package that moves can change
-  the licences label, `PYTHON_FROM_SOURCE` and a group alone
+  Playwright's, the DHI Python's and divbast/ci's, runs
+  `go run ./cmd/divbast-ci-checkout` and then
+  `go -C .ci run ./cmd/divbast-pins -C ..`, with golang and uv installed,
+  since a package that moves can change the licences label,
+  `PYTHON_FROM_SOURCE` and a group alone, and a new divbast-pins can
+  write them differently; changedetection.io's and Playwright's run
+  `go run ./cmd/divbast-playwright` between the two
 - **The locked releases bound Renovate too.** Renovate's pep621 manager
   reads only `pyproject.toml`'s range, and its update of one package runs
   `uv lock --upgrade-package <name>==<version>`, which fails when a
   locked release forbids that version (inscriptis 2.7.7's `lxml<6.2.0`).
-  So the command reads the Requires-Dist in the metadata `Licences`
-  reads of each package of the app's set, judged as pip check judges it,
+  So the command reads the Requires-Dist in the metadata it reads for
+  the licences of each package of the app's set, judged as pip check judges it,
   with the extras the lock asks, and writes into
   `python/renovate-bounds.json`, for each of `pyproject.toml`'s packages
   they cap, an `allowedVersions` of their `<`, `<=`, `!=`, `==` and `~=`
-  clauses (`Caps`). A clause Renovate might not read as PEP 440 is left
+  clauses. A clause Renovate might not read as PEP 440 is left
   out, since Renovate refuses the whole configuration for one. A marker
   the command cannot judge counts, since a cap too many only leaves a
   release to lock file maintenance, which moves the packages together
@@ -326,7 +347,8 @@ the same machine.
 
 - **divbast/ci**, checked out by `just setup` into `.ci/` at the one commit
   every workflow pins: the reusable workflows, the recipes the justfile
-  imports, the Go tools in `.ci/bin/`, the acceptance `harness` and the
+  imports, the Go tools in `.ci/bin/`, `divbast-pins`, the licence check
+  `share/pins/check-licences.py`, the acceptance `harness` and the
   `contract` suite, and `go/golangci.yml`. A change to ci reaches this
   repository only through the Renovate pull request that moves every pin
   of it at once
@@ -344,14 +366,17 @@ the same machine.
   set
 - `just acceptance`, `just test`: the suite, under `ENGINE`, through
   `divbast-testcount`
-- `just lint`: every lint gate, in both Go modules, with `modsync -check`
-  and `divbast-pins -check`. Needs Docker logged in to dhi.io, for
-  `docker build --check`, and the network, for PyPI, GitHub, npm and
-  crates.io
+- `just lint`: every lint gate, in both Go modules, with `modsync -check`,
+  divbast/ci's `divbast-pins -check` and `divbast-playwright -check`.
+  Needs Docker logged in to dhi.io, for `docker build --check`, and the
+  network, for PyPI, GitHub, npm and crates.io
 - `go -C .ci run ./cmd/divbast-apt-lock -C ..`: `apt.lock.json` from
   `apt.toml`, as above; `divbast-apt-lock -check` is part of `just lint`
-- `go run ./cmd/divbast-pins`, `go run ./cmd/divbast-pins -check`:
+- `go -C .ci run ./cmd/divbast-pins -C ..`, after
+  `go run ./cmd/divbast-ci-checkout`, with `-check` or without:
   `pyproject.toml`, `uv.lock` and what follows from them, as above
+- `go run ./cmd/divbast-playwright`, with `-check` or without: the
+  Playwright driver's ARGs, as above
 - `go run ./cmd/modsync`: gives the test module the root module's
   version and go.sum lines of each module both require
 - `just archive`, `just scan`: the image as an OCI archive, then
@@ -366,7 +391,8 @@ the same machine.
   `GITHUB_TOKEN` and nothing else, as divbast/ci's README says; CI passes
   its own
 - **Two Go modules.** The root module is the image's own Go code and the
-  pins tool, and requires nothing from divbast/ci. `test/` is a module of
+  Playwright tool, `cmd/divbast-playwright`, on the standard library
+  alone, and requires nothing from divbast/ci. `test/` is a module of
   its own, the acceptance suite, which imports ci's `harness` and
   `contract` through `replace github.com/divbast/ci => ../.ci`.
   Renovate's clone has no `.ci`, so Go cannot load the test module there:
@@ -390,8 +416,11 @@ the same machine.
   npm packages Playwright's driver bundles, every `License:` of each
   added DHI package's copyright file, Node's LICENSE, read at one release
   and held for its major (the entry is keyed `nodejs-<major>`, so only a
-  new major forces a new reading), and the poppler carrier's SBOM. The libcheck stage's
-  `build/check-licences.py` reads them from the tree and fails the build,
+  new major forces a new reading), and the poppler carrier's SBOM. The
+  libcheck stage's run of divbast/ci's `check-licences.py`, with
+  `build/licences_local.py` beside it, which reads the npm packages
+  (`--notices`) and Node (`claims` takes `nodejs-*` from the copyright
+  check), reads them from the tree and fails the build,
   printing the expression to set, unless `LICENSES` is exactly them, in
   order. `build/licences.json` holds what declares no SPDX expression,
   each read from its licence files by hand: a Python package's, held to
@@ -400,33 +429,30 @@ the same machine.
   components. Its `other` list holds the terms of everything but the
   Python packages and their crates: the npm packages, the DHI packages,
   Node and the carrier, which the check holds to the tree
-- **`divbast-pins` writes the label**, in the same run as the locks, so
-  in every Renovate pull request that moves a Python package
-  (`Licences`), from the packages of `uv.lock`'s app set: from the
+- **divbast/ci's `divbast-pins` writes the label**, in the same run as
+  the locks, so in every Renovate pull request that moves a Python
+  package, from the packages of `uv.lock`'s app set: from the
   table's own terms, each package's metadata (the wheel's METADATA,
   which PyPI serves beside it, a source release's PKG-INFO, Playwright's
   `pyproject.toml` license), the crates' licences
   and the `other` list, in the check's own normal form and order. The
   crates are those maturin compiles into each wheel, as the SBOM it
-  writes lists them (`ShippedCrates`): read from the source release's
+  writes lists them: read from the source release's
   Cargo.lock and the extension's Cargo.toml, each crate's licence from its
   Cargo.toml in the release or in its archive on crates.io, following
   Cargo's resolver (features unified across the workspace, every target,
   no dev-dependencies). So a crate's new licence, in any pull request that
   moves a Python package, goes green by itself. A crate with no licence, a
   release with no Cargo.lock, or a dependency the lock does not answer
-  once fails the run, naming it. The tool reads TOML with
-  `github.com/BurntSushi/toml`, which the gomod rule moves. It
+  once fails the run, naming it. It
   takes out a python entry whose package now declares a
   License-Expression, which wins over the entry, and one for a package
   the lock no longer holds. What only a
   person can read stays a red build naming it: a package with no
   License-Expression and no entry, one whose License line or classifiers
   changed, and any new term among the npm packages, DHI packages, Node
-  or the carrier, which the check prints the `other` list for.
-  `build/licences_test.go` runs the check against fixtures, with the
-  host's `python3`, sees each way it can fail fail, and passes it on the
-  label and table `pins.Licences` writes for them
+  or the carrier, which the check prints the `other` list for. ci tests
+  the check against its writer; the build runs the hook
 - **The acceptance suite is Go, on divbast/ci's harness.** Every
   container it starts runs under `harness.Contract`, the exact confinement
   the contract claims, so a check can never pass under looser settings
@@ -447,7 +473,7 @@ the same machine.
   is the exception, since a build stage has bash and no Go: it stays bash,
   under ShellCheck `enable=all`, shfmt and `set -euo pipefail`, or Python
   run by the stage's own Python, as `check-imports.py` and
-  `check-licences.py` are, under ruff and ty; either way with a Go test
+  `licences_local.py` are, under ruff and ty; either way with a Go test
   that runs it, or the build that runs it, against fixtures and sees each
   way it can fail fail
 - A test suite that has never failed proves nothing. When adding a check, prove

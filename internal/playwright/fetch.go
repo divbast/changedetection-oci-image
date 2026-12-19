@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package pins
+package playwright
 
 import (
 	"context"
@@ -17,22 +17,20 @@ import (
 // three attempts.
 var DefaultDelays = []time.Duration{10 * time.Second, 30 * time.Second}
 
-// maxBody bounds what one fetch reads, but a source release's.
+// maxBody bounds what one fetch reads.
 const maxBody = 64 << 20
 
 // tryTimeout bounds one attempt.
 const tryTimeout = 2 * time.Minute
 
-// Upstream is where Generate reads from, and how.
+// Upstream is where the tool reads from, and how.
 type Upstream struct {
-	// Client fetches every file Generate reads.
+	// Client fetches every file the tool reads.
 	Client *http.Client
 	// Delays are the waits between the three attempts: DefaultDelays when
 	// nil. Each retry is logged to Log.
 	Delays []time.Duration
 	Log    io.Writer
-	// UV runs uv.
-	UV UV
 	// GitHub serves repositories' files by commit, as
 	// https://raw.githubusercontent.com does, and NPM is the npm
 	// registry's API.
@@ -40,12 +38,6 @@ type Upstream struct {
 	// API is GitHub's REST API, which FollowUpstreamPlaywright asks for
 	// playwright-python's tags.
 	API *GitHubAPI
-	// PyPI is PyPI's JSON API, which says of a release every file it
-	// ships, uv.lock's for every Python and platform.
-	PyPI string
-	// Crates is where crates.io serves each crate's .crate archive,
-	// CratesBase, which ShippedCrates reads each crate's Cargo.toml from.
-	Crates *CratesIO
 }
 
 // GitHubAPI is GitHub's REST API at Base, asked with Token when it is
@@ -55,14 +47,13 @@ type GitHubAPI struct {
 	Now         func() time.Time
 }
 
-// DefaultUpstream fetches from the public servers and runs the uv on
-// PATH, writing retries to log.
+// DefaultUpstream fetches from the public servers, writing retries to
+// log.
 func DefaultUpstream(log io.Writer) *Upstream {
 	return &Upstream{
-		Client: &http.Client{}, Log: log, UV: UV{Path: "uv"},
-		GitHub: "https://raw.githubusercontent.com", NPM: "https://registry.npmjs.org", PyPI: "https://pypi.org/pypi",
-		API:    &GitHubAPI{Base: "https://api.github.com"},
-		Crates: &CratesIO{Base: CratesBase},
+		Client: &http.Client{}, Log: log,
+		GitHub: "https://raw.githubusercontent.com", NPM: "https://registry.npmjs.org",
+		API: &GitHubAPI{Base: "https://api.github.com"},
 	}
 }
 
@@ -98,7 +89,7 @@ func (up *Upstream) attempt(ctx context.Context, once func() (retry bool, err er
 		}
 		if up.Log != nil {
 			// A log that cannot be written leaves nowhere better to say so
-			_, _ = fmt.Fprintf(up.Log, "divbast-pins: attempt %d of %d failed, retrying in %s: %v\n", n+1, len(delays)+1, delays[n], err)
+			_, _ = fmt.Fprintf(up.Log, "divbast-playwright: attempt %d of %d failed, retrying in %s: %v\n", n+1, len(delays)+1, delays[n], err)
 		}
 		select {
 		case <-ctx.Done():

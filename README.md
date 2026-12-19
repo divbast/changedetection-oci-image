@@ -780,7 +780,8 @@ publish itself:
 - Docker Hardened Images' Python, both of its images in one pull
   request, and its Node, Go and package versions;
 - the poppler build, the Chromium image the tests use, and divbast/ci,
-  with no wait, since divbast publishes them;
+  with no wait, since divbast publishes them. divbast/ci's pull request
+  writes the Python project again with ci's new `divbast-pins`;
 - the tools in `mise.toml`.
 
 Each green update joins the merge queue of `main`, which tests it on top of
@@ -837,10 +838,16 @@ the last one and before its own daily slot.
   logged in to dhi.io, for `docker build --check`, and the network, for
   the Python project's check, which reads PyPI, GitHub, npm and
   crates.io.
-- `go run ./cmd/divbast-pins` writes `pyproject.toml` from
+- `go run ./cmd/divbast-ci-checkout`, then
+  `go -C .ci run ./cmd/divbast-pins -C ..`, runs divbast/ci's
+  `divbast-pins`, which writes `pyproject.toml` from
   `python/sources.toml`, has uv lock it into `uv.lock`, and writes what
-  follows from the lock; `go run ./cmd/divbast-pins -check` writes
-  nothing, and fails when any of them is out of date.
+  follows from the lock; with `-check` it writes nothing, and fails when
+  any of them is out of date.
+- `go run ./cmd/divbast-playwright` writes the Playwright driver's
+  version and sha512 into the Containerfile, and moves Playwright into
+  the range upstream's Dockerfile asks; with `-check` it writes nothing,
+  and fails when they are out of date.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
   so must it for `just ci`.

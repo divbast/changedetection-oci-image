@@ -73,15 +73,18 @@ lint:
 # The repository's own Python, the build's checks in build/ and the
 # plugin test's fixture, formatted as ruff format leaves it, under every
 # ruff rule but the few ruff.toml lifts, and type-checked by ty, with no
-# cache written to the checkout; then the locks and the Playwright
-# driver's pin, which must be what the pins give, as divbast-pins -check
-# finds them
+# cache written to the checkout; then the locks, which must be what the
+# pins give, as divbast/ci's divbast-pins -check, which ci-tools builds,
+# finds them, and the Playwright driver's pin, as divbast-playwright
+# -check finds it
 python-lint:
     ruff format --no-cache --check . && ruff check --no-cache . && ty check .
-    go run ./cmd/divbast-pins -check
+    {{ just_executable() }} ci-tools
+    '{{ ci_dir }}/bin/divbast-pins' -C . -check
+    go run ./cmd/divbast-playwright -check
 
-# Two Go modules: the root, the image's own code and the pins tool, which
-# needs nothing from divbast/ci, and test, the acceptance suite, which
+# Two Go modules: the root, the image's own code and the Playwright tool,
+# which needs nothing from divbast/ci, and test, the acceptance suite, which
 # imports ci through a replace of ../.ci. Renovate's clone has no .ci, so
 # it updates the root module alone, and modsync gives test the root's
 # version and go.sum lines of each module both require. .ci is named as a

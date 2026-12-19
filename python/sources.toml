@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-# What the image's Python packages are resolved from. go run
-# ./cmd/divbast-pins writes pyproject.toml from this file, the
-# Containerfile's DHI Python, and what upstream's Dockerfile and
-# playwright-python's pyproject.toml ask for, and has uv lock it into
-# uv.lock; just lint fails until both are this file's.
+# What the image's Python packages are resolved from. divbast/ci's
+# divbast-pins writes pyproject.toml from this file, the Containerfile's
+# DHI Python, and what upstream's Dockerfile and playwright-python's
+# pyproject.toml ask for, and has uv lock it into uv.lock; just lint fails
+# until both are this file's. After go run ./cmd/divbast-ci-checkout,
+# go -C .ci run ./cmd/divbast-pins -C .. runs it here.
 
 # requirements: changedetection.io's own requirements.txt, at the commit
 # the Containerfile builds. Its requirements, normalised, become the
@@ -13,7 +14,7 @@
 # what litellm needs. Renovate's post-upgrade task for changedetection.io
 # runs the command, so the project moves with each release. What
 # upstream's Dockerfile installs beside it, OpenCV in its range, and what
-# playwright-python's pyproject.toml requires, the command adds itself.
+# playwright-python's pyproject.toml requires, ranged and tagged below add.
 requirements = [
     "https://raw.githubusercontent.com/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/requirements.txt",
 ]
@@ -99,3 +100,28 @@ alone = [
 wheels = [
     { name = "tiktoken", reason = "its source release carries no Cargo.lock, nor does its tag, so its Rust crates could not be held to one" },
 ]
+
+# ranged: OpenCV, which upstream's Dockerfile installs beside its
+# requirements, in the one range it asks; the project requires it in that
+# range, read from the Dockerfile at CHANGEDETECTION_COMMIT.
+[[ranged]]
+name = "opencv-python-headless"
+url = "https://raw.githubusercontent.com/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/Dockerfile"
+reason = "upstream's Dockerfile installs it beside requirements.txt, for its fast image comparison"
+
+# tagged: Playwright, which the image builds from playwright-python's tag,
+# PLAYWRIGHT_VERSION at PLAYWRIGHT_COMMIT. Its pyproject.toml at that
+# commit gives what the project requires beside upstream's, pyee and
+# greenlet, and the group build-playwright, what its [build-system] pins
+# with ==. The version must meet the range upstream's Dockerfile asks, and
+# python/renovate-bounds.json holds Renovate's proposals of its tags to
+# that range. go run ./cmd/divbast-playwright, which runs before
+# divbast-pins, moves the two ARGs into a new range and writes the
+# driver's version and sha512.
+[[tagged]]
+name = "playwright"
+repository = "microsoft/playwright-python"
+version_arg = "PLAYWRIGHT_VERSION"
+commit_arg = "PLAYWRIGHT_COMMIT"
+range_url = "https://raw.githubusercontent.com/dgtlmoon/changedetection.io/${CHANGEDETECTION_COMMIT}/Dockerfile"
+reason = "Playwright builds alone, from its tag, with what playwright-python's [build-system] pins with =="
