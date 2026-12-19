@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 // The acceptance suite: the code that imports divbast/ci, in a module of
-// its own, so that the root module, the image's own Go code and the pins
-// tool, needs no checkout of ci to build or update.
+// its own, so that the root module, the image's own Go code and the
+// Playwright tool, needs no checkout of ci to build or update.
 module github.com/divbast/changedetection-oci-image/test
 
 go 1.27.4
