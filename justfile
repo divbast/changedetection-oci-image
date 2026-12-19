@@ -64,8 +64,9 @@ ci-checkout:
 
 # Every lint gate. Needs a running Docker daemon, for docker build --check,
 # logged in to dhi.io for the Containerfile's images, and the network, for
-# the locks, which python-lint checks against PyPI, upstream's files on
-# GitHub and the npm registry
+# the locks, which app-lint checks against PyPI and upstream's files on
+# GitHub, and the Playwright pin, which python-lint checks against the npm
+# registry
 lint:
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint app-lint
     {{ just_executable() }} python-lint
