@@ -8,8 +8,8 @@
 # divbast-pins and go run ./cmd/divbast-playwright read upstream's
 # requirements.txt and Dockerfile. Renovate moves the two
 # together, so they must stay adjacent and in this order.
-ARG CHANGEDETECTION_VERSION=0.71.3
-ARG CHANGEDETECTION_COMMIT=5dbdf5a272c6d9401df1da4a53f127ebbd343fa1
+ARG CHANGEDETECTION_VERSION=0.71.4
+ARG CHANGEDETECTION_COMMIT=9c3ed979f69d02b4e4d89135a995f0135175a28a
 # Playwright, which upstream installs beside its requirements, built from
 # playwright-python's release tag, PLAYWRIGHT_VERSION, at the commit the
 # tag names, PLAYWRIGHT_COMMIT. Its driver is npm's playwright-core at the
