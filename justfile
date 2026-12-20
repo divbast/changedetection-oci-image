@@ -85,9 +85,9 @@ python-lint:
 # which needs nothing from divbast/ci, and test, the acceptance suite, which
 # imports ci through a replace of ../.ci. Renovate's clone has no .ci, so
 # it updates the root module alone, and modsync gives test the root's
-# version and go.sum lines of each module both require. .ci is named as a
-# path rather than by ci's ci_dir, so the justfile parses before .ci
-# exists.
+# version and go.sum lines of each module both require, before go mod
+# tidy runs in test. .ci is named as a path rather than by ci's ci_dir,
+# so the justfile parses before .ci exists.
 
 # go-lint, go-test and acceptance are copies of divbast/ci's recipes of
 # the same names, in common.just and app.just, made to run in both

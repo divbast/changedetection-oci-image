@@ -396,8 +396,8 @@ the same machine.
   `contract` through `replace github.com/divbast/ci => ../.ci`.
   Renovate's clone has no `.ci`, so Go cannot load the test module there:
   Renovate reads the root module alone, and after each of its Go updates
-  runs `go run ./cmd/modsync`, which needs neither `.ci` nor the network.
-  `just lint` fails when the two are out of step
+  runs `go run ./cmd/modsync`, then `go -C test mod tidy` with `.ci`
+  checked out first. `just lint` fails when the two are out of step
 - **Go builds with the toolchain mise installs and nothing else**:
   `GOTOOLCHAIN=local`, and `GOFLAGS=-mod=readonly`
 
