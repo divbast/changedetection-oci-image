@@ -11,13 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"time"
 )
-
-// PlaywrightTagAge is how old a playwright-python tag must be before
-// FollowUpstreamPlaywright takes it: the three days Renovate waits on
-// every input divbast does not publish.
-const PlaywrightTagAge = 72 * time.Hour
 
 // releaseTag is a playwright-python release tag: v and three numbers,
 // with no pre-release part.
@@ -27,17 +21,13 @@ var releaseTag = regexp.MustCompile(`^refs/tags/v(\d+\.\d+\.\d+)$`)
 // PLAYWRIGHT_COMMIT moved into the range upstream's Dockerfile, at cf's
 // CHANGEDETECTION_COMMIT, asks of playwright, when the version cf names
 // is outside it, and a note saying so; dockerfile is upstream's, at that
-// commit; cf as it is, and no note, when it
-// is inside. It takes the newest playwright-python release tag in that
-// range that is at least PlaywrightTagAge old, by the tag's own date: an
-// annotated tag's tagger's, or a plain tag's commit's committer's. So a
-// changedetection.io release that moves its range carries the move in
-// its own pull request, with everything that follows from the new commit:
-// the driver, its checksum and the build's backends, which Generate then
-// writes from it, and the bounds. With no tag in the range old enough, it
-// fails, naming the newest and when it was tagged, so that pull request
-// stays red until one is. It asks GitHub's API nothing when cf is in
-// range.
+// commit; cf as it is, and no note, when it is inside. It takes the
+// newest playwright-python release tag in that range, and the commit that
+// tag names. So a changedetection.io release that moves its range carries
+// the move in its own pull request, with everything that follows from the
+// new commit: the driver, its checksum and the build's backends, which
+// Generate then writes from it, and the bounds. It asks GitHub's API
+// nothing when cf is in range.
 func FollowUpstreamPlaywright(ctx context.Context, up *Upstream, cf, dockerfile []byte) (out []byte, note string, err error) {
 	spec, err := UpstreamRange(dockerfile, playwrightName)
 	if err != nil {
@@ -63,41 +53,24 @@ func FollowUpstreamPlaywright(ctx context.Context, up *Upstream, cf, dockerfile 
 		return nil, "", fmt.Errorf("upstream's Dockerfile asks for %s%s, and no playwright-python tag is in that range yet: "+
 			"the pull request stays red until one is", playwrightName, spec)
 	}
-	clock := up.API.Now
-	if clock == nil {
-		clock = time.Now
+	t := tags[0]
+	if cErr := commitOf(ctx, up, &t); cErr != nil {
+		return nil, "", cErr
 	}
-	var newest tagged
-	for i := range tags {
-		t := &tags[i]
-		if dErr := dated(ctx, up, t); dErr != nil {
-			return nil, "", dErr
-		}
-		if i == 0 {
-			newest = *t
-		}
-		if clock().Sub(t.date) < PlaywrightTagAge {
-			continue
-		}
-		if out, err = SetArg(cf, "PLAYWRIGHT_VERSION", t.version); err == nil {
-			out, err = SetArg(out, "PLAYWRIGHT_COMMIT", t.commit)
-		}
-		if err != nil {
-			return nil, "", err
-		}
-		return out, fmt.Sprintf("upstream's Dockerfile asks for %s%s, so PLAYWRIGHT_VERSION moves from %s to %s, "+
-			"the newest playwright-python tag in that range at least 3 days old", playwrightName, spec, version, t.version), nil
+	if out, err = SetArg(cf, "PLAYWRIGHT_VERSION", t.version); err != nil {
+		return nil, "", err
 	}
-	return nil, "", fmt.Errorf("upstream's Dockerfile asks for %s%s, and no playwright-python tag in that range is 3 days old yet: "+
-		"the newest, v%s, was tagged at %s; the pull request stays red until one is, and passes once this runs again",
-		playwrightName, spec, newest.version, newest.date.Format(time.RFC3339))
+	if out, err = SetArg(out, "PLAYWRIGHT_COMMIT", t.commit); err != nil {
+		return nil, "", err
+	}
+	return out, fmt.Sprintf("upstream's Dockerfile asks for %s%s, so PLAYWRIGHT_VERSION moves from %s to %s, "+
+		"the newest playwright-python tag in that range", playwrightName, spec, version, t.version), nil
 }
 
 // tagged is one playwright-python release tag: its version, the object
-// its ref names, and, once dated, its commit and date.
+// its ref names, and, once resolved, its commit.
 type tagged struct {
 	version, sha, kind, commit string
-	date                       time.Time
 }
 
 // rangeTags returns playwright-python's release tags whose versions meet
@@ -136,15 +109,12 @@ func rangeTags(ctx context.Context, up *Upstream, spec string) ([]tagged, error)
 	return out, errors.Join(errs...)
 }
 
-// dated gives t its commit and date: an annotated tag's tagger date and
-// the commit it names, or a plain tag's commit and its committer date.
-func dated(ctx context.Context, up *Upstream, t *tagged) error {
+// commitOf gives t its commit: the one an annotated tag names, or the
+// one a plain tag is.
+func commitOf(ctx context.Context, up *Upstream, t *tagged) error {
 	switch t.kind {
 	case "tag":
 		var tag struct {
-			Tagger struct {
-				Date time.Time `json:"date"`
-			} `json:"tagger"`
 			Object struct {
 				SHA  string `json:"sha"`
 				Type string `json:"type"`
@@ -156,25 +126,14 @@ func dated(ctx context.Context, up *Upstream, t *tagged) error {
 		if tag.Object.Type != "commit" {
 			return fmt.Errorf("playwright-python's tag v%s names a %s, not a commit", t.version, tag.Object.Type)
 		}
-		t.commit, t.date = tag.Object.SHA, tag.Tagger.Date
+		t.commit = tag.Object.SHA
 	case "commit":
-		var c struct {
-			SHA    string `json:"sha"`
-			Commit struct {
-				Committer struct {
-					Date time.Time `json:"date"`
-				} `json:"committer"`
-			} `json:"commit"`
-		}
-		if err := githubAPI(ctx, up, "/repos/"+PlaywrightRepository+"/commits/"+t.sha, &c); err != nil {
-			return err
-		}
-		t.commit, t.date = c.SHA, c.Commit.Committer.Date
+		t.commit = t.sha
 	default:
 		return fmt.Errorf("playwright-python's tag v%s names a %s, not a commit or a tag", t.version, t.kind)
 	}
-	if !fullCommit.MatchString(t.commit) || t.date.IsZero() {
-		return fmt.Errorf("GitHub gave playwright-python's tag v%s no commit or no date", t.version)
+	if !fullCommit.MatchString(t.commit) {
+		return fmt.Errorf("GitHub gave playwright-python's tag v%s no commit", t.version)
 	}
 	return nil
 }

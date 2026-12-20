@@ -15,8 +15,8 @@
 // changedetection.io's Dockerfile at that commit, playwright-python's
 // setup.py at PLAYWRIGHT_COMMIT, and playwright-core's release from the
 // npm registry. Without -check, it first moves PLAYWRIGHT_VERSION and
-// PLAYWRIGHT_COMMIT to the newest playwright-python tag at least 3 days
-// old in the range upstream's Dockerfile asks, when PLAYWRIGHT_VERSION is
+// PLAYWRIGHT_COMMIT to the newest playwright-python tag in the
+// range upstream's Dockerfile asks, when PLAYWRIGHT_VERSION is
 // outside it, asking GitHub's API, with GITHUB_TOKEN when it is set. It
 // then writes PLAYWRIGHT_DRIVER_VERSION, the driver_version setup.py
 // bundles, and PLAYWRIGHT_CORE_SHA512, the sha512, in hex, npm gives for
