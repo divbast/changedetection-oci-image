@@ -385,10 +385,6 @@
       "metadata": "License: Apache-2.0; Classifiers: ",
       "spdx": "Apache-2.0"
     },
-    "websockets": {
-      "metadata": "License: BSD; Classifiers: OSI Approved :: BSD License",
-      "spdx": "BSD-3-Clause"
-    },
     "wtforms": {
       "metadata": "License: Copyright 2008 WTForms; Classifiers: OSI Approved :: BSD License",
       "spdx": "BSD-3-Clause"
