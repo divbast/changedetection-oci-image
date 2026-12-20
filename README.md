@@ -569,9 +569,8 @@ stop it itself.
 
 ## Differences from changedetection.io's own image
 
-This image builds the releases upstream tags, from the same commit, at
-least three days after each is tagged. It differs from upstream's image
-in these ways:
+This image builds the releases upstream tags, from the same commit. It
+differs from upstream's image in these ways:
 
 - It runs as uid 65532, on a read-only root filesystem, with no
   capabilities and no new privileges. A datastore that upstream's image
@@ -760,15 +759,13 @@ the same purpose, at one pinned release of it:
 
 ### Dependency updates
 
-Renovate opens a pull request for each pin that moves, and waits three
-days after a release before it does, for anything divbast does not
-publish itself:
+Renovate opens a pull request for each pin that moves:
 
 - a changedetection.io release, which moves its version and commit
   together, and in the same pull request writes `pyproject.toml` from its
   new requirements and has uv resolve `uv.lock` from it, keeping every
-  version the new requirements allow. uv takes no release less than
-  three days old. A new package with C code to build still waits for
+  version the new requirements allow. uv takes the newest release
+  that fits. A new package with C code to build still waits for
   someone to name its compiled modules in the build's check, and one
   whose licence its metadata does not state as an SPDX expression for
   someone to read it;
@@ -780,7 +777,7 @@ publish itself:
 - Docker Hardened Images' Python, both of its images in one pull
   request, and its Node, Go and package versions;
 - the poppler build, the Chromium image the tests use, and divbast/ci,
-  with no wait, since divbast publishes them. divbast/ci's pull request
+  which divbast publishes. divbast/ci's pull request
   writes the Python project again with ci's new `divbast-pins`;
 - the tools in `mise.toml`.
 

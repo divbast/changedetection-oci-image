@@ -171,8 +171,8 @@ the same machine.
   playwright-python's `pyproject.toml` at `PLAYWRIGHT_COMMIT` requires
   (pyee and greenlet, its `[[tagged]]`). Playwright itself is
   built from its tag, outside the lock. `[tool.uv]` holds every resolve
-  to releases at least 3 days old (`exclude-newer`) and to CPython on
-  Linux (`environments`)
+  to CPython on Linux (`environments`); it sets no `exclude-newer`, so uv
+  takes the newest release
 - **`python/sources.toml`**, which divbast/ci's README describes key by
   key, holds:
   - `requirements`: upstream's `requirements.txt`, by https URL at
@@ -301,12 +301,11 @@ the same machine.
   of `go run ./cmd/divbast-playwright` (`internal/playwright`'s
   `FollowUpstreamPlaywright`, which only the run without `-check` does),
   before divbast-pins, sets `PLAYWRIGHT_VERSION` and `PLAYWRIGHT_COMMIT`
-  to the newest playwright-python tag in the new range at least 3 days
-  old, by the tag's date, from GitHub's API (with `GITHUB_TOKEN` when
-  set), and writes the driver and its sha512; divbast-pins then writes
-  Playwright's group and requirements and the bounds from the new
-  commit. With no tag in range old enough, it fails, naming the newest
-  and when it was tagged, so the pull request stays red until one is.
+  to the newest playwright-python tag in the new range, from GitHub's
+  API (with `GITHUB_TOKEN` when set), and writes the driver and its
+  sha512; divbast-pins then writes Playwright's group and requirements
+  and the bounds from the new commit. With no tag in range, it fails, so
+  the pull request stays red until one is.
   The driver is npm's `playwright-core` at the `driver_version`
   playwright-python's `setup.py` names, which is not the Python
   package's own version, checked by the sha512 the tool writes.

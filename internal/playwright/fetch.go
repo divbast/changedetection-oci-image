@@ -41,10 +41,9 @@ type Upstream struct {
 }
 
 // GitHubAPI is GitHub's REST API at Base, asked with Token when it is
-// set, and the clock a tag's age is read against, Now, time.Now when nil.
+// set.
 type GitHubAPI struct {
 	Base, Token string
-	Now         func() time.Time
 }
 
 // DefaultUpstream fetches from the public servers, writing retries to
