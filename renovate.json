@@ -80,18 +80,18 @@
       }
     },
     {
-      "description": "divbast-pins comes from divbast/ci at the commit the workflows pin, so a new release of ci can change what it writes. The pull request that moves ci's pins runs it too, go run ./cmd/divbast-ci-checkout and then go -C .ci run ./cmd/divbast-pins -C .., both of which ci's Renovate allows, so the generated files follow ci in the same pull request rather than failing app-lint's divbast-pins -check after it. Its fileFilters are those of the rules above that run it. It comes after the presets' rules, so for the same update its task replaces any task a preset rule gives it.",
+      "description": "divbast-pins comes from divbast/ci at the commit the workflows pin, so a new release of ci can change what it writes. The pull request that moves ci's pins runs it too, go run ./cmd/divbast-ci-checkout and then go -C .ci run ./cmd/divbast-pins -C .., both of which ci's Renovate allows, so the generated files follow ci in the same pull request rather than failing app-lint's divbast-pins -check after it. The test module builds on ci's harness from .ci, so a new release of ci can need modules of its own there, or newer ones: go -C test mod tidy, last, which ci's Renovate allows too, adds them to test/go.mod and test/go.sum. Its fileFilters are those of the rules above that run divbast-pins, and those two. It comes after the presets' rules, so for the same update its task replaces any task a preset rule gives it.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["divbast/ci"],
       "postUpgradeTasks": {
-        "commands": ["go run ./cmd/divbast-ci-checkout", "go -C .ci run ./cmd/divbast-pins -C .."],
-        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json", "ty.toml", "ruff.toml"],
+        "commands": ["go run ./cmd/divbast-ci-checkout", "go -C .ci run ./cmd/divbast-pins -C ..", "go -C test mod tidy"],
+        "fileFilters": ["pyproject.toml", "uv.lock", "Containerfile", "build/licences.json", "python/renovate-bounds.json", "ty.toml", "ruff.toml", "test/go.mod", "test/go.sum"],
         "executionMode": "branch",
         "installTools": { "golang": {}, "python": {}, "uv": {} }
       }
     },
     {
-      "description": "A new major of DHI's Node, on which Playwright's driver runs, waits for approval on the Dependency Dashboard, as a Node layer's does, so a major is read before the driver runs on it. Its minors and digests merge as any other update does.",
+      "description": "A new major of DHI's Node, on which Playwright's driver runs, waits for approval on the Dependency Dashboard, as a Node layer's does, so a major is read before the driver runs on it. divbast/renovate-config gives a DHI Node major a branch of its own, so the approval holds it alone. Its minors and digests merge as any other update does.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["dhi.io/node"],
       "matchFileNames": ["Containerfile"],
