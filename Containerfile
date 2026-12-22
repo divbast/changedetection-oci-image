@@ -32,8 +32,8 @@ ARG PLAYWRIGHT_CORE_SHA512=86eb6b6b29f29f7d45f8189f99ef8fb3d56ae7d84ab940b3ec7d6
 # divbast-pins fails if they differ. Its version is also the Python the
 # locks are generated for. CI verifies its signature by Docker before
 # anything is built, as it does every stage's image below.
-ARG RUNTIME_IMAGE=dhi.io/python:3.15.3-debian13@sha256:e773cd54c69b04352536ab3f680b664a6976d396eb72f3950982124a4421399a
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.3-debian13-dev@sha256:032b741494bcef84f6544f49d9fdbed49c98d7240cd2cd24c92b9b75891a7a9e
+ARG RUNTIME_IMAGE=dhi.io/python:3.15.3-debian13@sha256:360b5dc8dd067307ccf90d0f7c3c5e33b511cedc217702fdbd3c5358b51bacc4
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.3-debian13-dev@sha256:e18493bc981a8e6568ed645fe6613f4edb6ac695b2e51e6b37631721d6ea95d8
 # DHI's Node, on which Playwright's driver runs: its binary, at
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
@@ -701,7 +701,7 @@ RUN --network=none while read -r f; do \
 
 # The image's own command: PID 1 around changedetection.io's Python, and
 # the HEALTHCHECK's probe. Static, on the standard library alone.
-FROM dhi.io/golang:1.27.5-debian13-dev@sha256:77ec03a51bbf0b91b84ed3ded42b5baa3ce6943443db173c102217c4c84387cf AS probe
+FROM dhi.io/golang:1.27.5-debian13-dev@sha256:88aee0651d28008ac582cc9c9bfe7f4e7fec3229195012ee5b5d92d6a80fd127 AS probe
 ARG CHANGEDETECTION_VERSION
 WORKDIR /src
 # The root module, which requires nothing, so the build needs no network
