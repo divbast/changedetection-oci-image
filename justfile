@@ -3,10 +3,6 @@
 
 set shell := ["mise", "exec", "--", "bash", "-euo", "pipefail", "-c"]
 
-# go-lint, go-test and acceptance below replace the ones divbast/ci's
-# recipes define
-set allow-duplicate-recipes := true
-
 # The image's name, without its registry: everything below is named from it
 APP := "changedetection"
 
@@ -68,6 +64,7 @@ ci-checkout:
 # GitHub, and the Playwright pin, which python-lint checks against the npm
 # registry
 lint:
+    go run ./cmd/modsync -check
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint app-lint
     {{ just_executable() }} python-lint
 
@@ -80,54 +77,6 @@ lint:
 python-lint:
     ruff format --no-cache --check . && ruff check --no-cache . && ty check .
     go run ./cmd/divbast-playwright -check
-
-# Two Go modules: the root, the image's own code and the Playwright tool,
-# which needs nothing from divbast/ci, and test, the acceptance suite, which
-# imports ci through a replace of ../.ci. Renovate's clone has no .ci, so
-# it updates the root module alone, and modsync gives test the root's
-# version and go.sum lines of each module both require, before go mod
-# tidy runs in test. .ci is named as a path rather than by ci's ci_dir,
-# so the justfile parses before .ci exists.
-
-# go-lint, go-test and acceptance are copies of divbast/ci's recipes of
-# the same names, in common.just and app.just, made to run in both
-# modules: when ci changes one of those, the copy here must follow it, in
-# the pull request that moves the pin.
-
-# Every Go gate but the tests, in both modules, and the two modules in step.
-# ci-checkout-copy is ci's gate, which this copy of go-lint keeps: it fails
-# unless cmd/divbast-ci-checkout/main.go is ci's, byte for byte. It is run
-# from the body, not named as a dependency, which just resolves before
-# .ci's recipes exist and so would break `just setup` in a fresh clone.
-go-lint:
-    {{ just_executable() }} ci-checkout-copy
-    go run ./cmd/modsync -check
-    go build ./...
-    go vet ./...
-    go fix -diff ./...
-    go mod tidy -diff
-    golangci-lint fmt -c .ci/go/golangci.yml --diff ./...
-    golangci-lint run -c .ci/go/golangci.yml ./...
-    go -C test build ./...
-    go -C test vet ./...
-    go -C test fix -diff ./...
-    go -C test mod tidy -diff
-    cd test && golangci-lint fmt -c ../.ci/go/golangci.yml --diff ./...
-    cd test && golangci-lint run -c ../.ci/go/golangci.yml ./...
-
-# The tests of both modules, under the race detector
-go-test:
-    go test -race -count=1 ./...
-    go -C test test -race -count=1 ./...
-
-# acceptance is divbast/ci's recipe, run from the test module. ci-tools
-# runs first every time, so the tool is the one this checkout of ci
-# builds; pipefail keeps go test's exit status through divbast-testcount.
-
-# Run the acceptance suite against the image
-acceptance:
-    {{ just_executable() }} ci-tools
-    set -o pipefail; ENGINE={{ ENGINE }} IMAGE={{ IMAGE }} go -C test test -json -count=1 -timeout 90m ./acceptance/... | .ci/bin/divbast-testcount
 
 # Every gate. Run before committing
 ci:
