@@ -80,7 +80,7 @@
       "allowedVersions": "<2"
     },
     {
-      "description": "pydantic: litellm 1.115.0 asks for <3.0.0; openai 3.68.0 asks for !=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,<3; openapi-schema-validator 0.8.1 asks for <3.0.0; openapi-spec-validator 0.8.5 asks for <3.0.0, so Renovate proposes only a release within !=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,<3.0.0, which uv can lock beside them; the pull request that moves them, or lock file maintenance, writes this rule again.",
+      "description": "pydantic: litellm 1.115.0 asks for <3.0.0; openai 3.76.1 asks for !=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,<3; openapi-schema-validator 0.8.1 asks for <3.0.0; openapi-spec-validator 0.8.5 asks for <3.0.0, so Renovate proposes only a release within !=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,<3.0.0, which uv can lock beside them; the pull request that moves them, or lock file maintenance, writes this rule again.",
       "matchManagers": [
         "pep621"
       ],
