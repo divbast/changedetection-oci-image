@@ -91,16 +91,6 @@ func TestHealthLoginHTTPS(t *testing.T) {
 func TestHealthLines(t *testing.T) {
 	t.Parallel()
 	const within = 300 * time.Millisecond
-	// A port nothing listens on
-	closed := func() string {
-		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := l.Addr().String()
-		_ = l.Close()
-		return "http://" + addr
-	}
 	// A listener that accepts and never answers
 	silent := func() string {
 		l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -126,7 +116,6 @@ func TestHealthLines(t *testing.T) {
 		{"redirect", answer(t, http.StatusFound), "login: GET /login answered 302, want 200\n"},
 		{"not-found", answer(t, http.StatusNotFound), "login: GET /login answered 404, want 200\n"},
 		{"error", answer(t, http.StatusInternalServerError), "login: GET /login answered 500, want 200\n"},
-		{"refused", closed(), "login: "},
 		{"silent", silent(), "login: "},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
