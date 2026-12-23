@@ -40,14 +40,9 @@ def count(body):
 class Loader:
     min_model_count = 1
     max_shrink_ratio = 0.5
+    finalize = staticmethod(count)
     def install(self, body, _):
         return count(body)
-
-class Native:
-    NativeRejected = Rejected
-    class NativeModelCostMap:
-        finalize = staticmethod(count)
-        bundled = staticmethod(lambda: Loader())
 
 body = pathlib.Path(fetched).read_bytes()
 costs = types.ModuleType("costs")
@@ -57,13 +52,11 @@ costs.get_model_cost_map_source_info = lambda: {
 }
 costs.git_blob_id = lambda b: hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
 costs.GetModelCostMap = types.SimpleNamespace(read_local_model_cost_map_bytes=lambda: body)
-if broken == "native":
-    del Native.NativeModelCostMap.bundled
+if broken != "loader":
+    costs.model_cost_inputs = Loader()
 sys.modules["litellm"] = types.ModuleType("litellm")
 sys.modules["litellm.litellm_core_utils"] = types.ModuleType("litellm_core_utils")
 sys.modules["litellm.litellm_core_utils.get_model_cost_map"] = costs
-sys.modules["litellm.rust_bridge"] = types.ModuleType("rust_bridge")
-sys.modules["litellm.rust_bridge._native"] = Native
 
 failed = []
 summary = mod.check_cost_map(pathlib.Path(fetched), pathlib.Path(release), failed.append)
@@ -130,7 +123,7 @@ func TestCheckCostMapRefusesTruncated(t *testing.T) {
 // not with a traceback that stops the other checks.
 func TestCheckCostMapNamesMovedInternals(t *testing.T) {
 	t.Parallel()
-	r := costMap(t, 10, 10, "native")
+	r := costMap(t, 10, 10, "loader")
 	if len(r.Failed) != 1 || !strings.Contains(r.Failed[0], "internals check_cost_map reads have moved") {
 		t.Errorf("check_cost_map with litellm's loader renamed = %+v; want one failure saying its internals moved", r)
 	}

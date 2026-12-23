@@ -43,7 +43,9 @@ PURE = frozenset({"feedgen", "jstyleson", "pyyaml"})
 # loads its compiled module itself, and copies its functions into the
 # package, keeping no module of its own: module:function names a function
 # that must be compiled code, a builtin function, as only an extension
-# gives.
+# gives. An empty list stands for every shared object the package
+# installed, whatever its name: litellm renamed its one compiled module in
+# a minor release, and has no pure-Python fallback for it.
 COMPILED = {
     "aiohttp": [
         "aiohttp._http_parser",
@@ -64,7 +66,7 @@ COMPILED = {
     "jiter": ["jiter.jiter"],
     "jq": ["jq"],
     "lazy-object-proxy": ["lazy_object_proxy.cext"],
-    "litellm": ["litellm.rust_bridge._native"],
+    "litellm": [],
     "lxml": ["lxml.etree", "lxml.objectify"],
     "markupsafe": ["markupsafe._speedups"],
     "meteorjson": ["meteorjson.meteorjson"],
@@ -181,7 +183,7 @@ def check_modules(name: str, fail: Callable[[str], None], modules: dict[str, lis
     if not shared:
         fail(f"{name} installed no compiled module: its build left out its C or Rust code")
         return
-    for entry in modules[name]:
+    for entry in modules[name] or [f.partition(".")[0].replace("/", ".") for f in shared]:
         module, _, function = entry.partition(":")
         try:
             loaded = importlib.import_module(module)
@@ -290,10 +292,10 @@ def check_playwright(version: str, driver: str, node: str, fail: Callable[[str],
     return f"Playwright {repo.version}, its driver {driver} on DHI's Node {node}"
 
 
-def model_count(native: types.ModuleType, path: pathlib.Path, fail: Callable[[str], None]) -> int:
+def model_count(costs: types.ModuleType, path: pathlib.Path, fail: Callable[[str], None]) -> int:
     """Return the models in the cost map at path, as litellm's loader counts them, failing if it refuses it."""
-    read = native.NativeModelCostMap.finalize(path.read_bytes())
-    if isinstance(read, native.NativeRejected):
+    read = costs.model_cost_inputs.finalize(path.read_bytes())
+    if not hasattr(read, "model_count"):
         fail(f"litellm refuses {path} as a cost map: {read.reason}")
         return 0
     return read.model_count
@@ -320,10 +322,10 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
 def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
     """Run check_cost_map's checks, which read litellm's private modules, and return what they found."""
     costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
-    native = importlib.import_module("litellm.rust_bridge._native")
-    # The floor and shrink ratio litellm applies to a fetch: its Rust core's
-    # defaults, which bundled() takes when given no limits
-    loader = native.NativeModelCostMap.bundled()
+    # litellm's own instance of its Rust loader, which needs no name of the
+    # Rust module's. Its floor and shrink ratio, which litellm applies to a
+    # fetch, are the Rust core's defaults, as no variable here sets them
+    loader = costs.model_cost_inputs
     floor, ratio = loader.min_model_count, loader.max_shrink_ratio
     body = path.read_bytes()
     source = costs.get_model_cost_map_source_info()
@@ -334,10 +336,10 @@ def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[
     if costs.GetModelCostMap.read_local_model_cost_map_bytes() != body:
         fail(f"litellm/model_prices_and_context_window_backup.json is not {path}")
     installed = loader.install(body, None)
-    if isinstance(installed, native.NativeRejected):
+    if not hasattr(installed, "model_count"):
         fail(f"litellm refuses {path} as a cost map, at its floor of {floor} models: {installed.reason}")
         return f"litellm refuses {path}"
-    fetched, released = model_count(native, path, fail), model_count(native, release, fail)
+    fetched, released = model_count(costs, path, fail), model_count(costs, release, fail)
     if fetched < ratio * released:
         fail(
             f"{path} holds {fetched} models, fewer than {ratio} times "

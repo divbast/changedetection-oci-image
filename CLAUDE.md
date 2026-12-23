@@ -268,14 +268,16 @@ the same machine.
   `check-imports.py` (`check_cost_map`) then checks, in libcheck: litellm
   loaded its map locally, forced by the variable; the compiled-in map's
   git blob id and the backup JSON's bytes are the fetched file's;
-  `NativeModelCostMap.bundled().install` takes it, which applies only
-  the floor here, since the bundled map litellm compares with is the
-  fetched one by then; and the fetched map holds at least
-  `max_shrink_ratio` times the release's models, both counted by
-  `NativeModelCostMap.finalize`, the shrink guard litellm applies to a
-  fetch. The floor (50 models) and the ratio (0.5) are the defaults of
-  litellm's Rust core, which `bundled()` with no limits takes and its
-  loader reports as `min_model_count` and `max_shrink_ratio`. No lock or `-check` holds it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
+  `model_cost_inputs`, litellm's own instance of its Rust loader, takes
+  it by `install`, which applies only the floor here, since the bundled
+  map litellm compares with is the fetched one by then; and the fetched
+  map holds at least `max_shrink_ratio` times the release's models, both
+  counted by its `finalize`, the shrink guard litellm applies to a
+  fetch. The check names nothing of litellm's Rust module, whose names
+  change between releases. The floor (50 models) and the ratio (0.5) are
+  the defaults of litellm's Rust core, which the loader reports as
+  `min_model_count` and `max_shrink_ratio`. No lock or `-check` holds
+  it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
   litellm never fetches it at import; since litellm's switch wins over
   upstream's `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
   `LITELLM_LOCAL_MODEL_COST_MAP=False`, as the README says. The image
