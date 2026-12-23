@@ -45,10 +45,6 @@
       "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
       "spdx": "Apache-2.0"
     },
-    "babel": {
-      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
-      "spdx": "BSD-3-Clause"
-    },
     "beautifulsoup4": {
       "metadata": "License: MIT License; Classifiers: OSI Approved :: MIT License",
       "spdx": "MIT"
