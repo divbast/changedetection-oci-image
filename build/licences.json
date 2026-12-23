@@ -45,10 +45,6 @@
       "metadata": "License: ; Classifiers: OSI Approved :: Apache Software License",
       "spdx": "Apache-2.0"
     },
-    "authlib": {
-      "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
-      "spdx": "BSD-3-Clause"
-    },
     "babel": {
       "metadata": "License: BSD-3-Clause; Classifiers: OSI Approved :: BSD License",
       "spdx": "BSD-3-Clause"
@@ -140,10 +136,6 @@
     "huggingface-hub": {
       "metadata": "License: Apache-2.0; Classifiers: OSI Approved :: Apache Software License",
       "spdx": "Apache-2.0"
-    },
-    "hyperframe": {
-      "metadata": "License: The MIT License (MIT); Classifiers: OSI Approved :: MIT License",
-      "spdx": "MIT"
     },
     "isodate": {
       "metadata": "License: Copyright (c) 2021, Hugo van Kemenade and contributors; Classifiers: OSI Approved :: BSD License",
@@ -277,10 +269,6 @@
       "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
       "spdx": "MIT"
     },
-    "python-dateutil": {
-      "metadata": "License: Dual License; Classifiers: OSI Approved :: Apache Software License, OSI Approved :: BSD License",
-      "spdx": "Apache-2.0 AND BSD-3-Clause"
-    },
     "python-dotenv": {
       "metadata": "License: BSD-3-Clause; Classifiers: ",
       "spdx": "BSD-3-Clause"
@@ -328,10 +316,6 @@
     "selenium": {
       "metadata": "License: Apache-2.0; Classifiers: ",
       "spdx": "Apache-2.0"
-    },
-    "simple-websocket": {
-      "metadata": "License: ; Classifiers: OSI Approved :: MIT License",
-      "spdx": "MIT"
     },
     "six": {
       "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
