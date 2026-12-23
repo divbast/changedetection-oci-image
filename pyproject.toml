@@ -130,7 +130,7 @@ build-playwright = [
 
 [tool.uv]
 package = false
-environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
+environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')"]
 # Each build alone pins a backend at a version build does not take, and
 # its venv takes build's backends, then its own over them
 conflicts = [
