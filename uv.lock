@@ -2212,14 +2212,14 @@ wheels = [
 
 [[package]]
 name = "python-engineio"
-version = "4.16.0"
+version = "4.16.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "simple-websocket" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/da/f3/b149c67672ae4297bb48a4c54040f84fc90654eee842ad52d86ec1a73ee1/python_engineio-4.16.0.tar.gz", hash = "sha256:5a05a74e30a2d62a5c0a6cf95a94561c3729c788593f02b193da49ea839a0a00", size = 84446, upload-time = "2026-12-24T15:13:44.188Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/df/8d/9c6494b50d5e8c0175fd48739919caa59b59aefe767626756efa1085b67c/python_engineio-4.16.1.tar.gz", hash = "sha256:e660612f445d0a7dc379f7191c010ba0e8eba0536d6cd5f062b71a0471b3f0de", size = 83949, upload-time = "2026-12-26T11:41:11.156Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/78/d4/4a6f3c0360087356d649af33d5dbc58c699632107355368ff73c1f8dfb16/python_engineio-4.16.0-py3-none-any.whl", hash = "sha256:1004c7ad660c211b60ab63cb97e2eed74b6b0344eff5a90d1c9ee64212430499", size = 61170, upload-time = "2026-12-24T15:13:43.025Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/4c/9c3988b6c9b3829d279adb65edb40482730320db64c3de7d22bb901a8f20/python_engineio-4.16.1-py3-none-any.whl", hash = "sha256:19294e869a77ae6c982943807c5216b806e5fc1e46ec5420607ff4b564897e71", size = 60814, upload-time = "2026-12-26T11:41:09.959Z" },
 ]
 
 [[package]]
