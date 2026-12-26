@@ -183,16 +183,24 @@ RUN retry() { \
     done; \
     rm -rf /tmp/sdist
 # litellm's model cost map, at LITELLM_COST_MAP_URL, unpinned, as its
-# ARG says, with the same three retries. A file that is not a JSON object
-# with entries fails here; the libcheck stage then has litellm itself
-# load it, as it loads a map it fetches.
+# ARG says, with the same three retries. GitHub's raw site can fail a
+# runner for longer than they last: the same file then comes from GitHub's
+# API, with no token. A file that is not a JSON object with entries fails
+# here; the libcheck stage then has litellm itself load it, as it loads a
+# map it fetches.
 RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
         "$@"; \
     }; \
     [[ "${LITELLM_COST_MAP_URL}" == https://* ]] \
         || { echo "ERROR: LITELLM_COST_MAP_URL is ${LITELLM_COST_MAP_URL}, which must be an https:// URL" >&2; exit 1; }; \
-    retry curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o /src/cost-map.json "${LITELLM_COST_MAP_URL}"; \
+    get() { curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o /src/cost-map.json "$@"; }; \
+    if ! retry get "${LITELLM_COST_MAP_URL}"; then \
+        [[ "${LITELLM_COST_MAP_URL}" =~ ^https://raw\.githubusercontent\.com/([^/]+/[^/]+)/([^/]+)/(.+)$ ]] || exit 1; \
+        echo "asking GitHub's API for the cost map instead" >&2; \
+        get -H 'Accept: application/vnd.github.raw+json' \
+            "https://api.github.com/repos/${BASH_REMATCH[1]}/contents/${BASH_REMATCH[3]}?ref=${BASH_REMATCH[2]}"; \
+    fi; \
     python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], "rb")); sys.exit(0 if isinstance(m, dict) and m else f"{sys.argv[1]}: not a JSON object with entries")' \
         /src/cost-map.json
 

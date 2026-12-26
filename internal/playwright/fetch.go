@@ -10,6 +10,8 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -36,9 +38,16 @@ type Upstream struct {
 	// registry's API.
 	GitHub, NPM string
 	// API is GitHub's REST API, which FollowUpstreamPlaywright asks for
-	// playwright-python's tags.
+	// playwright-python's tags, and get for a file GitHub did not serve.
 	API *GitHubAPI
+	// rawDown is what GitHub's last attempt failed with, once API was
+	// asked instead: GitHub is then not asked again.
+	rawDown error
 }
+
+// errUnavailable is a server that failed every attempt with no answer, a
+// 429 or a 5xx.
+var errUnavailable = errors.New("no attempt left")
 
 // GitHubAPI is GitHub's REST API at Base, asked with Token when it is
 // set.
@@ -56,9 +65,37 @@ func DefaultUpstream(log io.Writer) *Upstream {
 	}
 }
 
-// get fetches u, with up's attempts.
+// get fetches u, with up's attempts: a file GitHub serves from up.API,
+// once GitHub was unavailable for them all.
 func (up *Upstream) get(ctx context.Context, u string) ([]byte, error) {
-	return up.getUpTo(ctx, u, maxBody, nil)
+	file, onGitHub := strings.CutPrefix(u, up.GitHub+"/")
+	if !onGitHub || up.rawDown == nil {
+		body, err := up.getUpTo(ctx, u, maxBody, nil)
+		if !onGitHub || up.API == nil || !errors.Is(err, errUnavailable) {
+			return body, err
+		}
+		up.rawDown = err
+	}
+	body, err := up.contents(ctx, file)
+	if err != nil {
+		return nil, fmt.Errorf("%w; and GitHub's API: %w", up.rawDown, err)
+	}
+	return body, nil
+}
+
+// contents fetches file, <owner>/<repo>/<commit>/<path>, from up.API.
+func (up *Upstream) contents(ctx context.Context, file string) ([]byte, error) {
+	if up.API.Token == "" {
+		return nil, errors.New("not asked for the file, since GITHUB_TOKEN is not set")
+	}
+	parts := strings.SplitN(file, "/", 4)
+	if len(parts) != 4 {
+		return nil, fmt.Errorf("%s is not <owner>/<repo>/<commit>/<path>", file)
+	}
+	u := up.API.Base + "/repos/" + parts[0] + "/" + parts[1] + "/contents/" + parts[3] + "?ref=" + url.QueryEscape(parts[2])
+	return up.getUpTo(ctx, u, maxBody, http.Header{
+		"Accept": {"application/vnd.github.raw+json"}, "Authorization": {"Bearer " + up.API.Token},
+	})
 }
 
 // getUpTo fetches u, with header, reading at most limit bytes, with up's
@@ -75,7 +112,8 @@ func (up *Upstream) getUpTo(ctx context.Context, u string, limit int64, header h
 // attempt runs once: three attempts at most, the second and third after
 // up.Delays, each retry logged, while once fails and says to retry, for an
 // attempt that failed to connect or that the server answered with a 5xx
-// or a 429. Any other failure is returned at once.
+// or a 429, and is errUnavailable after the last. Any other failure is
+// returned at once.
 func (up *Upstream) attempt(ctx context.Context, once func() (retry bool, err error)) error {
 	delays := up.Delays
 	if delays == nil {
@@ -83,8 +121,11 @@ func (up *Upstream) attempt(ctx context.Context, once func() (retry bool, err er
 	}
 	for n := 0; ; n++ {
 		retry, err := once()
-		if err == nil || !retry || n == len(delays) {
+		switch {
+		case err == nil || !retry:
 			return err
+		case n == len(delays):
+			return fmt.Errorf("%w: %w", errUnavailable, err)
 		}
 		if up.Log != nil {
 			// A log that cannot be written leaves nowhere better to say so

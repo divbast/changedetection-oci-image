@@ -100,6 +100,66 @@ func githubAndNPM(t *testing.T, dockerfile string) *Upstream {
 	return &Upstream{Client: srv.Client(), GitHub: srv.URL, NPM: srv.URL + "/npm", Delays: []time.Duration{}}
 }
 
+// TestGetFromAPI has GitHub's raw files fail: a file comes from its API
+// once every attempt failed, and the next at once, while a 404 is final
+// and a missing token an error that keeps the raw files' own.
+func TestGetFromAPI(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, token      string
+		status, wantAsks int
+		wantErr          []string
+	}{
+		{"unavailable", "t0ken", http.StatusServiceUnavailable, 3, nil},
+		{"no-token", "", http.StatusServiceUnavailable, 3, []string{"503", "GITHUB_TOKEN is not set"}},
+		{"not-found", "t0ken", http.StatusNotFound, 1, []string{"404"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			asks := 0
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /raw/", func(w http.ResponseWriter, _ *http.Request) {
+				asks++
+				w.WriteHeader(tt.status)
+			})
+			mux.HandleFunc("GET /api/repos/owner/app/contents/dir/setup.py", func(w http.ResponseWriter, r *http.Request) {
+				if r.FormValue("ref") != upstreamCommit || r.Header.Get("Authorization") != "Bearer t0ken" ||
+					r.Header.Get("Accept") != "application/vnd.github.raw+json" {
+					t.Errorf("the API was asked for %s without the commit, the token or the raw type", r.URL)
+				}
+				_, _ = w.Write([]byte(setupPy))
+			})
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+			up := &Upstream{
+				Client: srv.Client(), GitHub: srv.URL + "/raw", Delays: []time.Duration{0, 0},
+				API: &GitHubAPI{Base: srv.URL + "/api", Token: tt.token},
+			}
+			var err error
+			for range 2 {
+				var body []byte
+				if body, err = up.get(t.Context(), up.GitHub+"/owner/app/"+upstreamCommit+"/dir/setup.py"); err != nil {
+					break
+				}
+				if string(body) != setupPy {
+					t.Errorf("get() = %q, want the file", body)
+				}
+			}
+			if asks != tt.wantAsks {
+				t.Errorf("asked for the raw files %d times, want %d", asks, tt.wantAsks)
+			}
+			if (err != nil) != (tt.wantErr != nil) {
+				t.Fatalf("get() error = %v, want one saying %q", err, tt.wantErr)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("get() error = %v, want it to say %q", err, want)
+				}
+			}
+		})
+	}
+}
+
 // TestPlaywrightCoreHashWritten has the tool read the driver's version
 // from playwright-python's setup.py at the pinned commit, which is not
 // the Python package's own version, and write it and npm's sha512 of

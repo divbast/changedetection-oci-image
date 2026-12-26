@@ -259,7 +259,8 @@ the same machine.
 - **litellm's model cost map is fetched at every build, unpinned, by
   decision**, so the copy the image serves is as new as the build: the
   fetch stage downloads `LITELLM_COST_MAP_URL`, litellm's own default
-  `LITELLM_MODEL_COST_MAP_URL`, with three retries; the deps stage checks
+  `LITELLM_MODEL_COST_MAP_URL`, with three retries, then from GitHub's API
+  with no token; the deps stage checks
   the litellm source release against `uv.lock`'s sha256s and that it still
   names that URL, puts the map in place of both copies it carries (the
   top-level JSON its native module compiles in, and the package's backup
