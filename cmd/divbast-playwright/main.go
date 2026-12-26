@@ -14,7 +14,9 @@
 // playwright-python the image builds Playwright from. It fetches
 // changedetection.io's Dockerfile at that commit, playwright-python's
 // setup.py at PLAYWRIGHT_COMMIT, and playwright-core's release from the
-// npm registry. Without -check, it first moves PLAYWRIGHT_VERSION and
+// npm registry. A file raw.githubusercontent.com fails three times with no
+// answer, a 429 or a 5xx comes from GitHub's API, with GITHUB_TOKEN, which
+// must then be set. Without -check, it first moves PLAYWRIGHT_VERSION and
 // PLAYWRIGHT_COMMIT to the newest playwright-python tag in the
 // range upstream's Dockerfile asks, when PLAYWRIGHT_VERSION is
 // outside it, asking GitHub's API, with GITHUB_TOKEN when it is set. It
@@ -59,9 +61,9 @@ const (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	up := playwright.DefaultUpstream(os.Stderr)
-	// Only FollowUpstreamPlaywright asks GitHub's API, and only when
-	// upstream moved its Playwright range; a token, when the caller gives
-	// one, lifts the anonymous rate limit
+	// GitHub's API is asked when upstream moved its Playwright range, where
+	// a token lifts the anonymous rate limit, and for a file GitHub's raw
+	// site could not serve, which needs one
 	up.API.Token = os.Getenv("GITHUB_TOKEN")
 	code := run(ctx, os.Args[1:], up, os.Stdout, os.Stderr)
 	stop()
