@@ -265,10 +265,6 @@
       "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
       "spdx": "MIT"
     },
-    "python-dotenv": {
-      "metadata": "License: BSD-3-Clause; Classifiers: ",
-      "spdx": "BSD-3-Clause"
-    },
     "pytz": {
       "metadata": "License: MIT; Classifiers: OSI Approved :: MIT License",
       "spdx": "MIT"
