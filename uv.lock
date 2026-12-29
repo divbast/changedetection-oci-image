@@ -1065,7 +1065,7 @@ build = [
     { name = "hatch-mypyc" },
     { name = "hatch-vcs" },
     { name = "hatchling" },
-    { name = "maturin", version = "1.17.2", source = { registry = "https://pypi.org/simple" } },
+    { name = "maturin", version = "1.17.3", source = { registry = "https://pypi.org/simple" } },
     { name = "meson-python" },
     { name = "mypy" },
     { name = "ninja" },
@@ -1538,15 +1538,15 @@ wheels = [
 
 [[package]]
 name = "maturin"
-version = "1.17.2"
+version = "1.17.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and platform_python_implementation == 'CPython' and sys_platform == 'linux'",
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/e3/4466080e6019110e38386c3a8de85e6ef7e9be4216d259673af06888f510/maturin-1.17.2.tar.gz", hash = "sha256:3e030a65c5c9f57e4fb4651baafb032087a353c899a13c821a17a650fda4417b", size = 534458, upload-time = "2026-12-28T16:54:16.776Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/98/53/4427f05786a3c7bc83b7bad8ee4ddad0895cd10eb048908673b61318cd24/maturin-1.17.3.tar.gz", hash = "sha256:0c3eb43b2bdabbb9b2038730b7c0a6ceb1f476c396a9321aa96efa5e41067669", size = 534576, upload-time = "2026-12-29T00:04:22.084Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/18/e5e8f0f3d566947835671638f3dc6c4f0698b21da9a7c25bab1f6a44d402/maturin-1.17.2-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:4b4d956682dd931e30a3e2a4f954eea705cfa167310e99087139ef4a55e02a2d", size = 11219244, upload-time = "2026-12-28T16:53:51.737Z" },
-    { url = "https://files.pythonhosted.org/packages/6b/0b/26f926fa96d407fb544b2d83dc059f59e77f4e271516e8d652837889db83/maturin-1.17.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:a4e5df629edd7c77c1c70e5f462af102746b2a2ceb952e0b23b23a38601aa03f", size = 10646753, upload-time = "2026-12-28T16:53:55.007Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/7f/108d9e0315119c8fb771d96ed4c883007ef539c26cb8348c8e4771c20ee2/maturin-1.17.3-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:9b00f3605010486727a61e13927c01ea67f2028a1af50c6f72624c4726a4104f", size = 11220637, upload-time = "2026-12-29T00:04:00.049Z" },
+    { url = "https://files.pythonhosted.org/packages/55/92/a8105f00d37c9074e5b3c3fe436455e00bd6b68be421aa95d16fc8ae8d33/maturin-1.17.3-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:77abe6afdccaa75f23c47c5927b85ab8fdbf9e29148c22110f56533e4e86e8df", size = 10643888, upload-time = "2026-12-29T00:04:02.523Z" },
 ]
 
 [[package]]
