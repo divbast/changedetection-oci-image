@@ -303,10 +303,13 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
     """Check litellm serves the cost map at path, not release, the one its source release carried.
 
     It reads litellm.model_cost, litellm's public table, and the two files
-    alone. litellm rewrites some entries as it loads a map: it resolves
-    each alias and leaves out what is no model. So most entries must be
-    served as path has them, and where the two files differ, litellm must
-    serve path's entry more often than release's.
+    alone. As it loads a map, litellm puts the model an alias names in
+    place of each entry with alias_of, and leaves out
+    fallback_generalizations. So most entries must be served as path has
+    them, and where the two files differ, litellm must serve path's entry
+    more often than release's. Those litellm changes are not compared
+    there, in either file: an alias of a model with the same values as
+    the entry it replaced is served as the other file has it.
     """
     served = importlib.import_module("litellm").model_cost
     fetched, released = (json.loads(p.read_bytes()) for p in (path, release))
@@ -315,7 +318,11 @@ def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[st
     same = sum(served.get(k) == v for k, v in fetched.items())
     if same <= len(fetched) / 2:
         fail(f"litellm.model_cost has {same} of the {len(fetched)} entries of {path} as they are there, not most")
-    differ = [k for k in fetched.keys() | released.keys() if fetched.get(k) != released.get(k)]
+    differ = [
+        k
+        for k in (fetched.keys() | released.keys()) - {"fallback_generalizations"}
+        if fetched.get(k) != released.get(k) and not any("alias_of" in m.get(k, {}) for m in (fetched, released))
+    ]
     new = sum(served.get(k) == fetched.get(k) for k in differ)
     old = sum(served.get(k) == released.get(k) for k in differ)
     if old > new:

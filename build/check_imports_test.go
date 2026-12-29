@@ -43,9 +43,9 @@ func costMap(t *testing.T, fetched, released int, served string) costMapResult {
 	t.Helper()
 	dir := t.TempDir()
 	models := func(n int) string {
-		m := map[string]int{}
+		m := map[string]map[string]int{}
 		for i := range n {
-			m[string(rune('a'+i))] = i
+			m[string(rune('a'+i))] = map[string]int{"cost": i}
 		}
 		out, err := json.Marshal(m)
 		if err != nil {

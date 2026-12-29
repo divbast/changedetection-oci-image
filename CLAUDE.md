@@ -272,8 +272,10 @@ the same machine.
   fetched map and the release's differ, litellm serves the fetched entry
   more often than the release's; and the fetched map holds at least
   `SHRINK` (0.5, our own figure) times the release's entries. The match is
-  not exact because litellm resolves the entries that are aliases and
-  leaves out `fallback_generalizations`, which is no model. Never have the
+  not exact because litellm serves the model an alias names in place of
+  each entry with `alias_of`, and leaves out the key
+  `fallback_generalizations`; neither is compared where the maps differ,
+  since a correct image could seem to serve the release's. Never have the
   check read litellm's private modules, whose names change between
   releases. It does not see the backup JSON, which only the deps stage's
   `cp` puts in place. No lock or `-check` holds the map. The image sets
