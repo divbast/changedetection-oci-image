@@ -2497,14 +2497,14 @@ wheels = [
 
 [[package]]
 name = "simple-websocket"
-version = "1.3.1"
+version = "1.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "wsproto" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/af/df/76433782c3a01353f80d834a45b403d63cffdcaf6330636099b4e32a6c99/simple_websocket-1.3.1.tar.gz", hash = "sha256:2677e5cb6046e77772aa4b286a6fafb05cadbcf62f260b9115d62990ee866682", size = 24991, upload-time = "2026-12-25T18:22:04.081Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/94/c12fb5d392154ad0435254e9fcd4f0f2a06136c0b08d4deee0b6f836c019/simple_websocket-1.3.2.tar.gz", hash = "sha256:e2a4651c66954c395fd58fb0058633d8f033e7ca535a59e15f7b9e2b0f6e9a79", size = 25025, upload-time = "2026-12-29T18:01:27.346Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/e5/1c5570bccf89c754cb2ee296cd7c4384d6aa0484352a29fcd19a747ace87/simple_websocket-1.3.1-py3-none-any.whl", hash = "sha256:a9ff26fcd55d345dbccb74549ce7f42d3d2699899f89f9868bdc61befeab1b2b", size = 17144, upload-time = "2026-12-25T18:22:02.867Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/3a/3c218bd09db8416b23636bb251498b1a655d30215184a2f7737a3f437372/simple_websocket-1.3.2-py3-none-any.whl", hash = "sha256:c9c4c0996e8f6b4836447bd0496fed17721cdfacc789d68bf6f293b7ff6ec3f4", size = 17145, upload-time = "2026-12-29T18:01:26.331Z" },
 ]
 
 [[package]]
