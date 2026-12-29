@@ -17,6 +17,7 @@ one line each, and the exit status is 1 if there was any.
 import argparse
 import importlib
 import importlib.metadata
+import json
 import os
 import pathlib
 import re
@@ -113,6 +114,12 @@ SLACK = 5
 # it was cut from, and the score it must reach there
 CUT = ((90, 70), (170, 130))
 MATCHED = 0.99
+
+# The least share of the entries of the cost map litellm's release carried
+# that the fetched one must hold: a smaller one is a broken fetch. It is
+# our own figure, the same as the one litellm held a fetch to by default
+# when it was chosen.
+SHRINK = 0.5
 
 # The packages the venv must not hold: nothing installs into it at run
 # time.
@@ -292,60 +299,41 @@ def check_playwright(version: str, driver: str, node: str, fail: Callable[[str],
     return f"Playwright {repo.version}, its driver {driver} on DHI's Node {node}"
 
 
-def model_count(costs: types.ModuleType, path: pathlib.Path, fail: Callable[[str], None]) -> int:
-    """Return the models in the cost map at path, as litellm's loader counts them, failing if it refuses it."""
-    read = costs.model_cost_inputs.finalize(path.read_bytes())
-    if not hasattr(read, "model_count"):
-        fail(f"litellm refuses {path} as a cost map: {read.reason}")
-        return 0
-    return read.model_count
-
-
 def check_cost_map(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
-    """Check litellm serves the cost map at path, compiled in, takes it, and it is no smaller than litellm allows.
+    """Check litellm serves the cost map at path, not release, the one its source release carried.
 
-    By now the map litellm compiled in is the fetched one, so litellm's own
-    shrink guard would compare it with itself: the map is compared here
-    with release, the one litellm's source release carried, both counted
-    by litellm's loader, as litellm compares a fetched map with its own.
+    It reads litellm.model_cost, litellm's public table, and the two files
+    alone. As it loads a map, litellm puts the model an alias names in
+    place of each entry with alias_of, and leaves out
+    fallback_generalizations. So most entries must be served as path has
+    them, and where the two files differ, litellm must serve path's entry
+    more often than release's. Those litellm changes are not compared
+    there, in either file: an alias of a model with the same values as
+    the entry it replaced is served as the other file has it.
     """
-    try:
-        return cost_map_summary(path, release, fail)
-    except (ImportError, AttributeError, KeyError, TypeError) as e:
+    served = importlib.import_module("litellm").model_cost
+    fetched, released = (json.loads(p.read_bytes()) for p in (path, release))
+    if not fetched or len(fetched) < SHRINK * len(released):
+        fail(f"{path} holds {len(fetched)} entries, fewer than {SHRINK} times the {len(released)} of litellm's release")
+    same = sum(served.get(k) == v for k, v in fetched.items())
+    if same <= len(fetched) / 2:
+        fail(f"litellm.model_cost has {same} of the {len(fetched)} entries of {path} as they are there, not most")
+    differ = [
+        k
+        for k in (fetched.keys() | released.keys()) - {"fallback_generalizations"}
+        if fetched.get(k) != released.get(k) and not any("alias_of" in m.get(k, {}) for m in (fetched, released))
+    ]
+    new = sum(served.get(k) == fetched.get(k) for k in differ)
+    old = sum(served.get(k) == released.get(k) for k in differ)
+    if old > new:
         fail(
-            f"litellm's internals check_cost_map reads have moved ({type(e).__name__}: {e}); "
-            "update check_cost_map in build/check-imports.py to the litellm release uv.lock names"
+            f"litellm serves its release's cost map, not {path}: of the {len(differ)} entries "
+            f"that differ, litellm.model_cost has {old} as in the release and {new} as in {path}"
         )
-        return "litellm's cost map was not checked"
-
-
-def cost_map_summary(path: pathlib.Path, release: pathlib.Path, fail: Callable[[str], None]) -> str:
-    """Run check_cost_map's checks, which read litellm's private modules, and return what they found."""
-    costs = importlib.import_module("litellm.litellm_core_utils.get_model_cost_map")
-    # litellm's own instance of its Rust loader, which needs no name of the
-    # Rust module's. Its floor and shrink ratio, which litellm applies to a
-    # fetch, are the Rust core's defaults, as no variable here sets them
-    loader = costs.model_cost_inputs
-    floor, ratio = loader.min_model_count, loader.max_shrink_ratio
-    body = path.read_bytes()
-    source = costs.get_model_cost_map_source_info()
-    if source["source"] != "local" or not source["is_env_forced"]:
-        fail(f"litellm loaded its cost map from {source['source']} {source['url']}, not its own copy")
-    if source["source_revision"] != costs.git_blob_id(body):
-        fail(f"the cost map compiled into litellm is not {path}: it is git blob {source['source_revision']}")
-    if costs.GetModelCostMap.read_local_model_cost_map_bytes() != body:
-        fail(f"litellm/model_prices_and_context_window_backup.json is not {path}")
-    installed = loader.install(body, None)
-    if not hasattr(installed, "model_count"):
-        fail(f"litellm refuses {path} as a cost map, at its floor of {floor} models: {installed.reason}")
-        return f"litellm refuses {path}"
-    fetched, released = model_count(costs, path, fail), model_count(costs, release, fail)
-    if fetched < ratio * released:
-        fail(
-            f"{path} holds {fetched} models, fewer than {ratio} times "
-            f"the {released} of the map litellm's release carries, which litellm refuses from a fetch"
-        )
-    return f"litellm serves the cost map fetched at the build, compiled in: {fetched} models, the release's {released}"
+    return (
+        f"litellm serves the cost map fetched at the build: {same} of its {len(fetched)} entries as fetched; "
+        f"of the {len(differ)} that differ from the release's, {new} as fetched and {old} as released"
+    )
 
 
 def dropped(pyproject: pathlib.Path) -> set[str]:

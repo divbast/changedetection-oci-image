@@ -266,21 +266,22 @@ the same machine.
   top-level JSON its native module compiles in, and the package's backup
   JSON), keeping the release's own top-level JSON as
   `/src/cost-map-release.json`, and builds the wheel from that tree.
-  `check-imports.py` (`check_cost_map`) then checks, in libcheck: litellm
-  loaded its map locally, forced by the variable; the compiled-in map's
-  git blob id and the backup JSON's bytes are the fetched file's;
-  `model_cost_inputs`, litellm's own instance of its Rust loader, takes
-  it by `install`, which applies only the floor here, since the bundled
-  map litellm compares with is the fetched one by then; and the fetched
-  map holds at least `max_shrink_ratio` times the release's models, both
-  counted by its `finalize`, the shrink guard litellm applies to a
-  fetch. The check names nothing of litellm's Rust module, whose names
-  change between releases. The floor (50 models) and the ratio (0.5) are
-  the defaults of litellm's Rust core, which the loader reports as
-  `min_model_count` and `max_shrink_ratio`. No lock or `-check` holds
-  it. The image sets `LITELLM_LOCAL_MODEL_COST_MAP=True`, so
-  litellm never fetches it at import; since litellm's switch wins over
-  upstream's `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
+  `check-imports.py` (`check_cost_map`) then checks, in libcheck, by
+  litellm's public `litellm.model_cost` and the two JSON files alone: most
+  of the fetched map's entries are served as the file has them; where the
+  fetched map and the release's differ, litellm serves the fetched entry
+  more often than the release's; and the fetched map holds at least
+  `SHRINK` (0.5, our own figure) times the release's entries. The match is
+  not exact because litellm serves the model an alias names in place of
+  each entry with `alias_of`, and leaves out the key
+  `fallback_generalizations`; neither is compared where the maps differ,
+  since a correct image could seem to serve the release's. Never have the
+  check read litellm's private modules, whose names change between
+  releases. It does not see the backup JSON, which only the deps stage's
+  `cp` puts in place. No lock or `-check` holds the map. The image sets
+  `LITELLM_LOCAL_MODEL_COST_MAP=True`, so litellm never fetches
+  it at import; since litellm's switch wins over upstream's
+  `LITELLM_FETCH_PRICING_FROM_GITHUB`, a user opts back in with
   `LITELLM_LOCAL_MODEL_COST_MAP=False`, as the README says. The image
   also sets `HF_XET_LOG_DEST=/dev/null`: hf-xet otherwise tries a log
   file under the read-only `$HOME` and prints that it cannot, and

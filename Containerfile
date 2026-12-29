@@ -619,9 +619,8 @@ EOF
 # from source loads its compiled modules, and tiktoken its from PyPI's
 # wheel; OpenCV holds the modules asked for alone, with no FFmpeg and no
 # bundled code, and compares two screenshots; litellm serves the cost
-# map the fetch stage downloaded, compiled in, its own loader takes it,
-# and it holds at least litellm's shrink ratio of the models the
-# release's own map holds;
+# map the fetch stage downloaded, not the release's own, and that map
+# holds at least half as many entries as the release's;
 # Playwright is PLAYWRIGHT_VERSION, and its driver runs DHI's Node of
 # NODE_IMAGE's release; every package's requirements are met; the venv
 # holds no pip, setuptools or wheel; and every source file has its
