@@ -22,7 +22,7 @@
         {"package": "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6", "sha256": "a09c6b4a47c5c10869e1db37e53ed93ddba96a258589ed6d8b89951e0cc3e652"},
         {"package": "libxslt1.1=1.1.35-1.2+deb13u3+dhi3", "sha256": "3a10f6f615f5c8551110312597a34c93d50f1f1783c5c764a6113b60377fcf9e"}
       ],
-      "inputs": "sha256:0c045b266ac656adf33890a0cb7db0591ffd19b1e488b5f04627ab1aabb81ea0"
+      "inputs": "sha256:a2cd587bbcb99b38b760b737653f3a0cdd05606752e8e7c92a2087261ac08bbe"
     },
     "toolchain": {
       "amd64": [
