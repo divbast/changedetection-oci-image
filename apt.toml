@@ -16,17 +16,17 @@
 [index]
 url = "https://dhi.io/deb/debian/main"
 suite = "trixie"
-date = "20261228000000"
+date = "20261229000000"
 
 [[stage]]
 name = "toolchain"
-image = "dhi.io/python:3.15.3-debian13-dev@sha256:83d89f3d6cb217f2d5183c8a759cc7d28248a7433379ff9be9b4891394cc53bf"
+image = "dhi.io/python:3.15.3-debian13-dev@sha256:7bafdc62bcc24214257f955129a7b866b84d4416d7c2bb16665b642a58bf5ace"
 kind = "install"
 packages = [
-  "binutils=2.44-3+deb13u0+dhi10",
+  "binutils=2.44-3+deb13u0+dhi11",
   "cargo=1.101.0-0",
   "cmake=3.31.6-2+deb13u0+dhi0",
-  "curl=8.14.1-2+deb13u7+dhi5",
+  "curl=8.14.1-2+deb13u7+dhi6",
   "g++=4:14.2.0-1+deb13u0+dhi0",
   "gcc=4:14.2.0-1+deb13u0+dhi0",
   "git=1:2.47.3-0+deb13u1+dhi4",
@@ -37,7 +37,7 @@ packages = [
   "libonig-dev=6.9.9-1+deb13u0+dhi2",
   "libpng-dev=1.6.48-1+deb13u6+dhi0",
   "libssl-dev=3.5.10-1~deb13u1+dhi1",
-  "libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi5",
+  "libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6",
   "libxslt1-dev=1.1.35-1.2+deb13u3+dhi3",
   "libyaml-dev=0.2.5-2+deb13u0+dhi3",
   "locales=2.41-12+deb13u6+dhi3",
@@ -52,8 +52,8 @@ packages = [
 # installed packages, so only what the runtime lacks is locked.
 [[stage]]
 name = "runtimelibs"
-image = "dhi.io/python:3.15.3-debian13-dev@sha256:83d89f3d6cb217f2d5183c8a759cc7d28248a7433379ff9be9b4891394cc53bf"
-status_image = "dhi.io/python:3.15.3-debian13@sha256:393c812988d0d42812baba8228df37c2b71527039eabe41487e5b6bee83bd624"
+image = "dhi.io/python:3.15.3-debian13-dev@sha256:7bafdc62bcc24214257f955129a7b866b84d4416d7c2bb16665b642a58bf5ace"
+status_image = "dhi.io/python:3.15.3-debian13@sha256:f01ffca9619322e988d98cb79584b84ec115e17ec47e9cd9f018a356596a3397"
 kind = "download"
 packages = [
   "libgcrypt20=1.11.0-7+deb13u1+dhi1",
@@ -62,6 +62,6 @@ packages = [
   "libjq1=1.8.2-1+deb13u0+dhi1",
   "libonig5=6.9.9-1+deb13u0+dhi2",
   "libpng16-16t64=1.6.48-1+deb13u6+dhi0",
-  "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi5",
+  "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6",
   "libxslt1.1=1.1.35-1.2+deb13u3+dhi3",
 ]
