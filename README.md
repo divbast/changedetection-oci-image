@@ -744,7 +744,7 @@ the same purpose, at one pinned release of it:
   daily slot, at 23:07 UTC, and the button, on `main`, it then calls
   `app-publish.yml`, which publishes `ghcr.io/divbast/changedetection`
   when `main` moved since the published image.
-- `renovate.yml` runs Renovate, daily at 18:25 UTC.
+- `renovate.yml` runs Renovate, scheduled every 6 hours from 00:25 UTC.
 - `stall.yml`, daily at 00:31 UTC, fails, and GitHub emails you, when:
   - a Renovate pull request has been open more than 14 days, red for more
     than 24 hours since it opened, or pending for more than 24 hours since
@@ -786,7 +786,9 @@ Each green update joins the merge queue of `main`, which tests it on top of
 `CHANGEDETECTION_AUTOMERGE` is `enabled`; any other value stops queueing
 from the next run. Renovate rebases an open update only when it conflicts
 with `main`, and a pull request that fails in the queue is marked red until
-its next commit:
+its next commit. A scheduled Renovate run rebuilds a failed Renovate pull
+request, up to 3 times in 7 days, and then it waits for a person. To stop
+the queueing:
 
     gh variable set CHANGEDETECTION_AUTOMERGE --body disabled
 
@@ -798,8 +800,9 @@ like any other update.
 
 ### Renovate times
 
-Each divbast repository runs Renovate daily at a time of its own, in UTC,
-so that GitHub's late batches do not start them together. divbast/ci and
+Each divbast repository schedules Renovate every 6 hours at a minute of its
+own, so that GitHub's late batches do not start them together; the table
+gives one of those times for each, in UTC. divbast/ci and
 divbast/renovate-config come first, so that their releases land before the
 others run. A new repository takes a time that is not in the table, after
 the last one and before its own daily slot.
