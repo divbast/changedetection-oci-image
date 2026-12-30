@@ -707,16 +707,26 @@ RUN --network=none while read -r f; do \
     rm -rf /check /tmp/elf /tmp/list /tmp/missing /tmp/pdftohtml /tmp/licences
 
 # The image's own command: PID 1 around changedetection.io's Python, and
-# the HEALTHCHECK's probe. Static, on the standard library alone.
+# the HEALTHCHECK's probe. Static, on the standard library and
+# divbast/ci's supervise.
 FROM dhi.io/golang:1.27.5-debian13-dev@sha256:6d6c36cd73b3d39f751174fc4bb75884085d6c69ab8d2f07be4ec571baa4c3eb AS probe
 ARG CHANGEDETECTION_VERSION
 WORKDIR /src
-# The root module, which requires nothing, so the build needs no network
+# The root module takes one package from divbast/ci, supervise, which
+# starts and reaps PID 1's children: go.mod replaces divbast/ci with .ci,
+# so the build needs ci's go.mod and that package there, and nothing else
+# of ci, and no network. The acceptance suite is the test module's, which
+# the build never reads
 COPY go.mod ./
+# divbast-ci is the named build context ci's builds pass, which hadolint cannot know
+# hadolint ignore=DL3022
+COPY --from=divbast-ci go.mod .ci/go.mod
+# hadolint ignore=DL3022
+COPY --from=divbast-ci supervise/ .ci/supervise/
 COPY cmd/divbast-changedetection/ cmd/divbast-changedetection/
 COPY internal/probe/ internal/probe/
+COPY internal/program/ internal/program/
 COPY internal/secret/ internal/secret/
-COPY internal/supervise/ internal/supervise/
 RUN CGO_ENABLED=0 GOFLAGS=-mod=readonly GOTOOLCHAIN=local \
     go build -trimpath -ldflags "-s -w -X main.version=${CHANGEDETECTION_VERSION}" \
     -o /out/divbast-changedetection ./cmd/divbast-changedetection \

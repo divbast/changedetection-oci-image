@@ -59,7 +59,7 @@ import (
 	"time"
 
 	"github.com/divbast/changedetection-oci-image/internal/probe"
-	"github.com/divbast/changedetection-oci-image/internal/supervise"
+	"github.com/divbast/changedetection-oci-image/internal/program"
 )
 
 // version is set at build time, with -ldflags "-X main.version=…": the
@@ -108,7 +108,7 @@ func main() {
 	case "serve":
 		s, ctx := catchStops()
 		os.Exit(s.exit(serve(ctx, setup{
-			dir: datastore, mounted: mountedHere, environ: os.Environ(), inet6: ifInet6, run: s.running(supervise.Run),
+			dir: datastore, mounted: mountedHere, environ: os.Environ(), inet6: ifInet6, run: s.running(program.Run),
 		}, os.Stderr)))
 	case "health":
 		os.Exit(health(context.Background(), os.Getenv, "/proc", os.Stderr))
@@ -124,7 +124,7 @@ func usage() {
 	os.Exit(2)
 }
 
-// runFunc runs the app until it ends, as supervise.Run does.
+// runFunc runs the app until it ends, as program.Run does.
 type runFunc func(ctx context.Context, argv, env []string) (int, error)
 
 // setup is what serve works with: the datastore, the mount table, the
