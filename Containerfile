@@ -32,13 +32,13 @@ ARG PLAYWRIGHT_CORE_SHA512=86eb6b6b29f29f7d45f8189f99ef8fb3d56ae7d84ab940b3ec7d6
 # divbast-pins fails if they differ. Its version is also the Python the
 # locks are generated for. CI verifies its signature by Docker before
 # anything is built, as it does every stage's image below.
-ARG RUNTIME_IMAGE=dhi.io/python:3.15.3-debian13@sha256:6e6160e495d92b185d5c5b5ec0a1816cce38a056d5cf2ca451ccc31f0b8ffa36
+ARG RUNTIME_IMAGE=dhi.io/python:3.15.3-debian13@sha256:50f649ec1daf691d8e6d4717fa99fc73424fa2ded099817f1de431b364108832
 ARG TOOLCHAIN_IMAGE=dhi.io/python:3.15.3-debian13-dev@sha256:ce53f8fe77aff375d3ca8559a83d6adbba4ff29b5f9d9e7835a2cb52ab49816d
 # DHI's Node, on which Playwright's driver runs: its binary, at
 # /usr/bin/node as in DHI's image, with its package's entry in
 # /var/lib/dpkg/status.d, so the scan sees it as DHI's package. The
 # release, from its tag, is what the build checks the driver runs.
-ARG NODE_IMAGE=dhi.io/node:24.24.0-debian13@sha256:1358b5eba9e6a28d22b27370b7c32ca2a8f5fe83879445978801405a5616d9dd
+ARG NODE_IMAGE=dhi.io/node:24.24.0-debian13@sha256:8fcb9970d5e80d20ba1c30dd09f3d5d1fd373d6e61d21f7bd8f81cc275010ffb
 # The packages of uv.lock's app set the image builds from their source
 # releases, against DHI's libraries: each with C or Rust code, which is
 # any that ships a compiled wheel or no wheel, but those
