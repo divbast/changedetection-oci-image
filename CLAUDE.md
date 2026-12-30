@@ -60,7 +60,7 @@ this project's one record of LLM involvement.
 | Shell, package manager | **none** of the system's; DHI's Python runtime ships pip, setuptools and wheel, which nothing runs, and the app's venv has no pip |
 | Processes | PID 1 `divbast-changedetection serve`; under it `/app/venv/bin/python /app/changedetection.py -d /datastore`, and what it starts: `pdftohtml`, the processes of its process pool, Playwright's driver on DHI's Node. PID 1 reaps every orphan |
 | Healthy | `divbast-changedetection health`: `GET /login` answers **200**, over HTTPS when `SSL_CERT_FILE` and `SSL_PRIVKEY_FILE` are both set; 5000 listened on, on every address. `HEALTHCHECK` every 30 s, timeout 10 s, start period 60 s, 3 retries |
-| Stop | SIGTERM or SIGINT: one SIGTERM to the app; exit 0 when it ends as a stop; after **8 s** (`supervise.StopBound`), SIGKILL to its process group and exit 137 |
+| Stop | SIGTERM or SIGINT: one SIGTERM to the app; exit 0 when it ends as a stop; after **8 s** (`program.StopBound`), SIGKILL to its process group and exit 137 |
 | Outbound | what the user sets up; upstream's two example watches on a new datastore. The version check is off (`DISABLE_VERSION_CHECK=true`) |
 | Browser | `CHROMIUM_TOKEN_FILE` or `CHROMIUM_TOKEN` (at least 32 characters), `CHROMIUM_HOST` (`chromium`), `CHROMIUM_PORT` (`3000`) make `PLAYWRIGHT_DRIVER_URL`; a user's `PLAYWRIGHT_DRIVER_URL` wins; with none, pages are fetched without a browser |
 
@@ -326,7 +326,12 @@ the same machine.
   since a package that moves can change the licences label,
   `PYTHON_FROM_SOURCE` and a group alone, and a new divbast-pins can
   write them differently; changedetection.io's and Playwright's run
-  `go run ./cmd/divbast-playwright` between the two
+  `go run ./cmd/divbast-playwright` between the two, and divbast/ci's runs
+  `go mod tidy` after the checkout and `go -C test mod tidy` last. The
+  root `go.mod`'s, today a new Go minor on its `go` line, runs
+  `go run ./cmd/divbast-ci-checkout`, `go mod tidy`, `go run ./cmd/modsync`
+  and `go -C test mod tidy`; a major runs none of them, and a person makes
+  it
 - **The locked releases bound Renovate too.** Renovate's pep621 manager
   reads only `pyproject.toml`'s range, and its update of one package runs
   `uv lock --upgrade-package <name>==<version>`, which fails when a
@@ -395,15 +400,21 @@ the same machine.
   `GITHUB_TOKEN` and nothing else, as divbast/ci's README says; CI passes
   its own
 - **Two Go modules.** The root module is the image's own Go code and the
-  Playwright tool, `cmd/divbast-playwright`, on the standard library
-  alone, and requires nothing from divbast/ci. `test/` is a module of
-  its own, the acceptance suite, which imports ci's `harness` and
-  `contract` through `replace github.com/divbast/ci => ../.ci`.
-  Renovate's clone has no `.ci`, so Go cannot load the test module there:
-  Renovate reads the root module alone, and after each of its Go updates
-  runs `go run ./cmd/modsync`, then `go -C test mod tidy` with `.ci`
-  checked out first; a move of ci's pin runs that tidy too. `just lint`
-  fails when the two are out of step
+  Playwright tool, `cmd/divbast-playwright`, on the standard library and
+  **one package of divbast/ci's, `supervise`**, which itself imports
+  nothing else. It replaces divbast/ci with `./.ci`; the Containerfile
+  copies ci's `go.mod` and `supervise/` there, and nothing else of ci, so
+  any other package of ci's fails the build. `cmd/divbast-ci-checkout`
+  **never imports divbast/ci**: Renovate, whose clone has no `.ci`, runs
+  it to get one. `test/` is a module of its own, the acceptance suite,
+  which imports ci's `harness` and `contract` through
+  `replace github.com/divbast/ci => ../.ci`. All other code that imports
+  divbast/ci goes under `test/`. Renovate reads the root module alone,
+  and after each of its Go updates short of a major runs
+  `go run ./cmd/divbast-ci-checkout`, then `go mod tidy`,
+  `go run ./cmd/modsync` and `go -C test mod tidy`; a move of ci's pin
+  runs the checkout and both tidies too. A person makes a major, and runs
+  `go run ./cmd/modsync`. `just lint` fails when the two are out of step
 - **Go builds with the toolchain mise installs and nothing else**:
   `GOTOOLCHAIN=local`, and `GOFLAGS=-mod=readonly`
 
@@ -417,9 +428,10 @@ the same machine.
 - **The licences label is what the image ships, checked in the build.**
   The Containerfile's `LICENSES` names every licence of what the image
   adds to DHI's Python: this repository's, changedetection.io's, Go's,
-  each Python package's and the crates their dist-info SBOMs list, the
-  npm packages Playwright's driver bundles, every `License:` of each
-  added DHI package's copyright file, Node's LICENSE, read at one release
+  divbast/ci's `supervise`, each Python package's and the crates their
+  dist-info SBOMs list, the npm packages Playwright's driver bundles,
+  every `License:` of each added DHI package's copyright file, Node's
+  LICENSE, read at one release
   and held for its major (the entry is keyed `nodejs-<major>`, so only a
   new major forces a new reading), and the poppler carrier's SBOM. The
   libcheck stage's run of divbast/ci's `check-licences.py`, with

@@ -793,10 +793,10 @@ the queueing:
     gh variable set CHANGEDETECTION_AUTOMERGE --body disabled
 
 Three kinds wait for someone to approve them on the Dependency Dashboard
-first: a new major of divbast/ci, a raise of `go.mod`'s `go` line, and a
-new major of Docker Hardened Images' Node, on which Playwright's driver
-runs. A new Node minor or patch, or a new build of the same Node, merges
-like any other update.
+first: a new major of divbast/ci, a raise of `go.mod`'s `go` line, other
+than one a new divbast/ci brings with it, and a new major of Docker
+Hardened Images' Node, on which Playwright's driver runs. A new Node minor
+or patch, or a new build of the same Node, merges like any other update.
 
 ### Renovate times
 

@@ -2,7 +2,8 @@
   "own": {
     "this repository": "BSD-2-Clause",
     "changedetection.io": "Apache-2.0",
-    "Go's standard library, built into divbast-changedetection": "BSD-3-Clause"
+    "Go's standard library, built into divbast-changedetection": "BSD-3-Clause",
+    "divbast/ci's supervise, built into divbast-changedetection": "BSD-2-Clause"
   },
   "python": {
     "flask-login": {
