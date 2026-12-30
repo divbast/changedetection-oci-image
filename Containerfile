@@ -57,10 +57,11 @@ ARG PYTHON_FROM_SOURCE=aiohttp,brotli,cffi,chardet,charset-normalizer,cryptograp
 # serves it and never fetches the map itself.
 ARG LITELLM_COST_MAP_URL=https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
 # The licences of everything the image ships beyond the runtime: this
-# repository's, changedetection.io's, Go's, which PID 1 is built with,
-# each Python package's and the crates their SBOMs list, the npm packages
-# Playwright's driver bundles, every licence the copyright file of each
-# DHI package added names, Node's, and poppler's and its libraries'. The
+# repository's, changedetection.io's, Go's and divbast/ci's supervise's,
+# which PID 1 is built with, each Python package's and the crates their
+# SBOMs list, the npm packages Playwright's driver bundles, every licence
+# the copyright file of each DHI package added names, Node's, and
+# poppler's and its libraries'. The
 # libcheck stage's run of divbast/ci's check-licences.py, with
 # build/licences_local.py beside it for the npm packages and Node, reads
 # them from the tree the image takes, by build/licences.json for what

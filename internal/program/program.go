@@ -25,18 +25,14 @@ import (
 
 // StopBound is how long the app has to end after the SIGTERM before Run
 // kills its process group: under the engine's default stop timeout of
-// 10 s, since the engine's own SIGKILL would leave Run nothing to say.
-// Measured stops took 0.3 to 1.2 s. A stop during a fetch from a site
-// that never answers outlasts it, since the app waits for the fetch,
-// minutes at its default timeout and retries; Run then kills it, and
-// returns 137, by decision.
+// 10 s. Measured stops took 0.3 to 1.2 s. A stop during a fetch from a
+// site that never answers outlasts it, since the app waits for the fetch,
+// minutes at its default timeout and retries, and is killed, by decision.
 const StopBound = 8 * time.Second
 
-// Run runs the app, argv with env, until it ends, as supervise.Run does,
-// and never starts it again. A stop it began that the app ended as a
-// stop, by exiting 0, 143 or 130 or by dying of SIGTERM or SIGINT, gives
-// 0. Past StopBound it kills the app's process group, and returns 137 and
-// an error saying so.
+// Run runs the app, argv with env, until it ends, with supervise.Run's
+// result. The app ends a stop by exiting 0 or by the signal itself, so 143
+// and 130 are clean.
 func Run(ctx context.Context, argv, env []string) (exitCode int, err error) {
 	return supervise.Run(ctx, &supervise.Program{
 		Name:       "changedetection.io",

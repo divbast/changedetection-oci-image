@@ -326,7 +326,12 @@ the same machine.
   since a package that moves can change the licences label,
   `PYTHON_FROM_SOURCE` and a group alone, and a new divbast-pins can
   write them differently; changedetection.io's and Playwright's run
-  `go run ./cmd/divbast-playwright` between the two
+  `go run ./cmd/divbast-playwright` between the two, and divbast/ci's runs
+  `go mod tidy` after the checkout and `go -C test mod tidy` last. The
+  root `go.mod`'s, today a new Go minor on its `go` line, runs
+  `go run ./cmd/divbast-ci-checkout`, `go mod tidy`, `go run ./cmd/modsync`
+  and `go -C test mod tidy`; a major runs none of them, and a person makes
+  it
 - **The locked releases bound Renovate too.** Renovate's pep621 manager
   reads only `pyproject.toml`'s range, and its update of one package runs
   `uv lock --upgrade-package <name>==<version>`, which fails when a
