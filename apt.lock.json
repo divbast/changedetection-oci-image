@@ -6,7 +6,7 @@
         {"package": "libgcrypt20=1.11.0-7+deb13u1+dhi1", "sha256": "1200d20a4ada631dfde40e961f945b270682943749972e637908c9991c0891ec"},
         {"package": "libgpg-error0=1.51-4+deb13u0+dhi2", "sha256": "b26c792fe0d26e84b353b27fbb25d5e4b7f090481110d620e92d99a79a887f69"},
         {"package": "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0", "sha256": "985bdc2d6fda7b959a490afefc084b8878b0cc0a8c8c44a70703c2adc12eee97"},
-        {"package": "libjq1=1.8.2-1+deb13u0+dhi1", "sha256": "434763bd0952bba23cc1220e953e4659d091047faad17c635a1d0cef13d88a55"},
+        {"package": "libjq1=1.8.2-2+deb13u0+dhi0", "sha256": "8e08bdb9f4c23200be97f795e39db56c111af09d40420849ec9aea989abe8b53"},
         {"package": "libonig5=6.9.9-1+deb13u0+dhi2", "sha256": "3175e240ed9bf70d8b302c68f61c83329c8cbcc200d23123b2f4c882546daf37"},
         {"package": "libpng16-16t64=1.6.48-1+deb13u6+dhi0", "sha256": "b6a8e6a90e6ca3c94467f503c5017ab0505c31805b423225265918e40a648b89"},
         {"package": "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6", "sha256": "3c29d7197ea2a3f79ccdfacef228679c7cb48e8cf34567e5d0f1325e468e1575"},
@@ -16,13 +16,13 @@
         {"package": "libgcrypt20=1.11.0-7+deb13u1+dhi1", "sha256": "ba118baaa3924d29f56f9ef3c9f5734e14f257325087b816b9c6a5fb4068079c"},
         {"package": "libgpg-error0=1.51-4+deb13u0+dhi2", "sha256": "15ae644873db936d8b6f4ed282798142194405ce80aafd8551c86c136f6d9d20"},
         {"package": "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0", "sha256": "05058994ec0a7c315c7e9ed56cb733f35312df344ccc0d5e4943661c1ad26d69"},
-        {"package": "libjq1=1.8.2-1+deb13u0+dhi1", "sha256": "ebfaf5bf9d09cd046bd77efeaabb64f0978c75d25fcdcdd4ae90e04f6bc19daf"},
+        {"package": "libjq1=1.8.2-2+deb13u0+dhi0", "sha256": "56d54daa3ce65c907d6e2048c5ab54e513eae51016f40075e3a7fd5b1f53ca22"},
         {"package": "libonig5=6.9.9-1+deb13u0+dhi2", "sha256": "b40b5ec67dc6c05d0e31c79b28596864c0fe46f6a7239a1cdcfcd0d15cc3c0c5"},
         {"package": "libpng16-16t64=1.6.48-1+deb13u6+dhi0", "sha256": "658d5c5f7cfcd5b6bc9389047578f963d26d935cb737fa2aa0bc3cf4138db4d3"},
         {"package": "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6", "sha256": "a09c6b4a47c5c10869e1db37e53ed93ddba96a258589ed6d8b89951e0cc3e652"},
         {"package": "libxslt1.1=1.1.35-1.2+deb13u3+dhi3", "sha256": "3a10f6f615f5c8551110312597a34c93d50f1f1783c5c764a6113b60377fcf9e"}
       ],
-      "inputs": "sha256:a2cd587bbcb99b38b760b737653f3a0cdd05606752e8e7c92a2087261ac08bbe"
+      "inputs": "sha256:99e7a6f623e6de1ead90c7808d79f29f58b5c375f19f8b8613f28ca9d31996a0"
     },
     "toolchain": {
       "amd64": [
@@ -73,8 +73,8 @@
         {"package": "libjansson4=2.14-2+deb13u0+dhi1", "sha256": "7c1ee7b83ad3340f5419aeb10d2735eb2bdb83aaf27771e13d1349f1cebeeb74"},
         {"package": "libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0", "sha256": "874557d2934cb33872960bd62c55fb48ef3f1d6d5acca0273912e0340a58a668"},
         {"package": "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0", "sha256": "985bdc2d6fda7b959a490afefc084b8878b0cc0a8c8c44a70703c2adc12eee97"},
-        {"package": "libjq-dev=1.8.2-1+deb13u0+dhi1", "sha256": "294db28e69dedca53380aa9ad831aac271c4f0ac22cb9cb92d4ddd14e425219c"},
-        {"package": "libjq1=1.8.2-1+deb13u0+dhi1", "sha256": "434763bd0952bba23cc1220e953e4659d091047faad17c635a1d0cef13d88a55"},
+        {"package": "libjq-dev=1.8.2-2+deb13u0+dhi0", "sha256": "f4f3140d5be1a4c7bc6f13f81cf76461431349de026d461d1c9395f1cf457678"},
+        {"package": "libjq1=1.8.2-2+deb13u0+dhi0", "sha256": "8e08bdb9f4c23200be97f795e39db56c111af09d40420849ec9aea989abe8b53"},
         {"package": "libjsoncpp26=1.9.6-3+deb13u0+dhi0", "sha256": "ecf4e9a30bda68e676a9a049ddea5cefb7e7f8e10cf0a1f9914cb221a207e1d8"},
         {"package": "libk5crypto3=1.21.3-5+deb13u2+dhi3", "sha256": "887bfed444eeb3fbf8c32156f1109d91f06016df52a312ba1185be96dad3bfcd"},
         {"package": "libkeyutils1=1.6.3-6+deb13u0+dhi1", "sha256": "ef67987092b04f34b7297ce42677590342457231f7b4a344990bd080e52acb6b"},
@@ -173,8 +173,8 @@
         {"package": "libjansson4=2.14-2+deb13u0+dhi1", "sha256": "cff76c17e138c7e0fa9d0600831cdecefe86957f2a8afe59adc0340f1bf5b775"},
         {"package": "libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0", "sha256": "da2d352327e3b09fed9a53033a957b8da0c9ac8da01cd3eaac6ebc3fb3e14993"},
         {"package": "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0", "sha256": "05058994ec0a7c315c7e9ed56cb733f35312df344ccc0d5e4943661c1ad26d69"},
-        {"package": "libjq-dev=1.8.2-1+deb13u0+dhi1", "sha256": "04098d6da904ea762337783f74e578aeb97543454b62c6036864b339cc7622b5"},
-        {"package": "libjq1=1.8.2-1+deb13u0+dhi1", "sha256": "ebfaf5bf9d09cd046bd77efeaabb64f0978c75d25fcdcdd4ae90e04f6bc19daf"},
+        {"package": "libjq-dev=1.8.2-2+deb13u0+dhi0", "sha256": "c146e8f160271221f03b6f9d6b07e18c3740a419b464d3dbda2f443430b1dba5"},
+        {"package": "libjq1=1.8.2-2+deb13u0+dhi0", "sha256": "56d54daa3ce65c907d6e2048c5ab54e513eae51016f40075e3a7fd5b1f53ca22"},
         {"package": "libjsoncpp26=1.9.6-3+deb13u0+dhi0", "sha256": "6cb3332c9d17942a84b764f2fdc1c6e15caa74289ad799a076bcaa72a4a9bb14"},
         {"package": "libk5crypto3=1.21.3-5+deb13u2+dhi3", "sha256": "dcf1400c81d681c40cc4cae76f6c813059d4db3dfaa645821ff527eccdf09b2f"},
         {"package": "libkeyutils1=1.6.3-6+deb13u0+dhi1", "sha256": "a7800f198e3f9df120e546ec771c513aa5a29eeff93fb85995dde71491e9e08d"},
@@ -224,7 +224,7 @@
         {"package": "rustc=1.101.0-0", "sha256": "0c13ce753b08352c124d8e8bfe29f4f19ff50744916b78161ed180ebd8aa35ea"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:8ccddebfba0e6d7462f73ea2c806c22829fd2e5b7431ffe8e519309251a8af95"
+      "inputs": "sha256:5ae041b48ce19a6db3b9ed36d08a358fa49c72d6f2d66a31c75e58fff6f2a66d"
     }
   }
 }
