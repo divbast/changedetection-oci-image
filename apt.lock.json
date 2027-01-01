@@ -22,7 +22,7 @@
         {"package": "libxml2=2.12.7+dfsg+really2.9.14-2.1+deb13u3+dhi6", "sha256": "a09c6b4a47c5c10869e1db37e53ed93ddba96a258589ed6d8b89951e0cc3e652"},
         {"package": "libxslt1.1=1.1.35-1.2+deb13u3+dhi3", "sha256": "3a10f6f615f5c8551110312597a34c93d50f1f1783c5c764a6113b60377fcf9e"}
       ],
-      "inputs": "sha256:622a5326c397d677889eb9f840b19bc99f7fc6e4dabbca0c23cc7cdacb827ae2"
+      "inputs": "sha256:5ab561a7733898a1c5fe50dcca010188044209cbdbacc5da91379da840bb71f3"
     },
     "toolchain": {
       "amd64": [
@@ -224,7 +224,7 @@
         {"package": "rustc=1.101.0-0", "sha256": "0c13ce753b08352c124d8e8bfe29f4f19ff50744916b78161ed180ebd8aa35ea"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:3898c34bfca4b9252bac5b32d016d982943bad6f15f9d04419f27e1c3ff2ebb2"
+      "inputs": "sha256:bea9594137458e952716e4cd63275a308aac342684ccdcae13ee4525e9286eda"
     }
   }
 }
