@@ -12,4 +12,4 @@
 # divbast/chromium-oci-image, which ci's divbast-verify-images checks by
 # that repository's attestation. It is public, so the suite's test jobs,
 # which hold no registry login, can pull it.
-FROM ghcr.io/divbast/chromium:159.0.8154.112@sha256:a88487094ef606f009400feacbf3cd4e4d976548befbfa43702d7f5463ff4c35 AS chromium
+FROM ghcr.io/divbast/chromium:159.0.8154.112@sha256:eff2f22dede056b30a5f6ae46440da5416ed45a034038df8455765eda136be39 AS chromium
